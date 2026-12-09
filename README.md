@@ -93,8 +93,12 @@
 **环境要求**：JDK 17+ / Maven 3.9+ / MySQL 8.0+ / Redis / Node.js 18+
 
 ```bash
-# 1. 初始化数据库（27 表 + 种子数据 + 测试账号）
+# 1. 初始化数据库：先建表，再按顺序执行迁移与种子脚本
 mysql -u root -p < jiangnan-travel/src/main/resources/sql/init.sql
+cd jiangnan-travel/src/main/resources/sql
+cat migration_v1.1.sql migration_v1.2.sql migration_state_machine.sql \
+    migration_optimize.sql seed_data.sql test_accounts.sql | mysql -u root -p smart_travel
+cd -
 
 # 2. 配置环境变量（复制模板并填写；完整说明见 docs/configuration.md）
 cp deploy/.env.example deploy/.env
@@ -105,6 +109,8 @@ cd jiangnan-travel && mvn spring-boot:run
 # 4. 启动前端 → http://localhost:5173
 cd jiangnan-travel-web && npm install && npm run dev
 ```
+
+> 数据库脚本只应在**全新数据库**上按上述顺序执行一次；迁移脚本包含 `DROP INDEX`、`ADD COLUMN` 等非幂等语句，重复执行会报错。
 
 **运行测试**：
 
@@ -189,7 +195,19 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 九、项目状态
+## 九、已知限制
+
+- **演示账号**：`admin` / `13900001111` / `13810000001` 的密码均为 `123456`，仅为本地演示数据。部署到任何可访问环境前必须修改密码，并通过环境变量设置独立的 `JWT_SECRET`。
+- **数据库初始化**：建表、迁移与种子脚本必须按“快速开始”的顺序执行；脚本面向全新数据库，重复执行会失败。
+- **后端测试**：11 个测试类中 8 个使用 `@SpringBootTest`，需要本机 MySQL 8 + Redis；未启动服务时只能运行不依赖容器的 `OrderStateMachineTest` 与 `TravelInsightServiceTest`（本次维护分支实测 23 个用例通过）。
+- **前端依赖**：`vitest@4` 的 peer 要求为 `vite ^6 || ^7 || ^8`，维护分支已将 `vite` 对齐到 `^6.4.6`；前端 6 个 vitest 用例与生产构建均通过。
+- **AI 客服**：需要配置 `DEEPSEEK_API_KEY`；未配置时使用离线兜底知识库，功能受限。
+- **CI**：`.github/workflows/ci.yml` 使用 MySQL 8 + Redis 7 服务容器；后端测试依赖容器内数据库完成初始化。
+- **隐私文件**：`实习材料/`、`实习日志/` 等个人资料不入库，仅在本地保留。
+
+---
+
+## 十、项目状态
 
 | 维度 | 状态 |
 |------|------|
