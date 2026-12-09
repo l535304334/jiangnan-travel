@@ -75,7 +75,32 @@
 
 ---
 
-## 四、功能模块
+## 四、项目目录结构
+
+```text
+jiangnan-travel/
+├── jiangnan-travel/                 # Spring Boot 后端（Maven）
+│   └── src/main/
+│       ├── java/com/jiangnan/travel/
+│       │   ├── controller/          # REST 接口
+│       │   ├── service/ + impl/     # 业务层
+│       │   ├── mapper/              # MyBatis Mapper
+│       │   ├── entity/ dto/ vo/     # 数据模型
+│       │   ├── security/ config/    # JWT 鉴权与配置
+│       │   ├── websocket/           # 订单状态推送
+│       │   └── aspect/ annotation/  # 切面与注解
+│       └── resources/sql/           # 建表、迁移与种子脚本
+├── jiangnan-travel-web/             # Vue 3 + Vite 前端（乘客/司机/管理三端）
+│   └── src/{api,views,components,stores,router,styles}/
+├── deploy/                          # Docker Compose、Nginx 与 .env.example
+├── docs/                            # 架构、配置、接口与设计文档
+├── tests/ + e2e/                    # API E2E 与端到端脚本
+└── .github/workflows/               # CI（MySQL 8 + Redis 7）
+```
+
+---
+
+## 五、功能模块
 
 - **订单系统**：创建/支付/取消/评价全生命周期；10 状态形式化状态机；全量事件溯源
 - **调度系统** ★：二阶分布式锁防重复派单；距离 40% + 评分 30% + 空闲 20% + 拒单惩罚 10% 加权评分；动态学习层（接单加分、拒单扣分、10 分钟半衰期）；拒单自动重派（最多 3 次）
@@ -88,7 +113,7 @@
 
 ---
 
-## 五、快速开始
+## 六、快速开始
 
 **环境要求**：JDK 17+ / Maven 3.9+ / MySQL 8.0+ / Redis / Node.js 18+
 
@@ -128,7 +153,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 六、项目截图
+## 七、项目截图
 
 > 全部截图位于 `docs/screenshots/`（共 13 张）。
 
@@ -167,7 +192,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 七、测试与质量
+## 八、测试与质量
 
 | 维度 | 结果 |
 |------|------|
@@ -180,7 +205,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 八、文档索引
+## 九、文档索引
 
 完整文档导航（按"工程"与"求职展示"双轴组织）见 **[docs/README.md](docs/README.md)**。速览：
 
@@ -197,7 +222,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 九、已知限制
+## 十、已知限制
 
 - **演示账号**：`admin` / `13920000001` / `13810000001` 的密码均为 `123456`，账号、手机号、身份证号与车牌均为合成测试数据，仅用于本地隔离环境。部署到任何可访问环境前必须修改密码，并通过环境变量设置独立的 `JWT_SECRET`。
 - **数据库初始化**：建表、迁移与种子脚本必须按“快速开始”的顺序执行；脚本面向全新数据库，重复执行会失败。
@@ -209,7 +234,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 十、项目状态
+## 十一、项目状态
 
 | 维度 | 状态 |
 |------|------|
