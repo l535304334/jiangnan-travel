@@ -186,10 +186,12 @@ DROP INDEX idx_status ON t_order;
 DROP INDEX idx_create_time ON t_order;
 
 -- =====================================================
--- 10. 清理 t_user 归一化残留字段
+-- 10. t_user 归一化残留字段（暂不删除）
 -- =====================================================
--- preferred_driver_ids 已迁移到 t_user_preferred_driver 归一化表
-ALTER TABLE t_user DROP COLUMN preferred_driver_ids;
+-- preferred_driver_ids 已迁移到 t_user_preferred_driver 归一化表；
+-- 但当前 User 实体与 Mapper 仍读取该列，删除会导致运行期报错。
+-- 待代码完全迁移后再单独执行 DROP COLUMN。
+-- ALTER TABLE t_user DROP COLUMN preferred_driver_ids;
 
 -- =====================================================
 -- 11. 补充缺失索引
