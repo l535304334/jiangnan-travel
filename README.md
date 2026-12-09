@@ -36,7 +36,7 @@
 | 后端框架 | Spring Boot | 3.2.6 | 企业级 Java 生态，依赖注入 + 自动配置 |
 | JDK | Java 17 | LTS | record / sealed class / 模式匹配 |
 | ORM | MyBatis-Plus | 3.5.7 | Lambda 查询、自动分页、逻辑删除 |
-| 数据库 | MySQL | 8.0 | 关系型存储，27 张业务表 |
+| 数据库 | MySQL | 8.0 | 关系型存储，初始化 27 张表，执行全部迁移后 32 张表 |
 | 缓存 + 分布式锁 | Redis + Redisson | 3.32.0 | 二阶分布式锁的核心基础设施 |
 | 安全 | Spring Security + JWT | jjwt 0.12.5 | 三端鉴权 + Redis Token 黑名单 |
 | AI | DeepSeek API | openai-java 0.18.0 | 智能客服（SSE 流式 + 离线兜底）、出行推荐 |
