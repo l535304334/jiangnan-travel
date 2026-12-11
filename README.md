@@ -36,7 +36,7 @@
 | 后端框架 | Spring Boot | 3.2.6 | 企业级 Java 生态，依赖注入 + 自动配置 |
 | JDK | Java 17 | LTS | record / sealed class / 模式匹配 |
 | ORM | MyBatis-Plus | 3.5.7 | Lambda 查询、自动分页、逻辑删除 |
-| 数据库 | MySQL | 8.0 | 关系型存储，27 张业务表 |
+| 数据库 | MySQL | 8.0 | 关系型存储，初始化 27 张表，执行全部迁移后 32 张表 |
 | 缓存 + 分布式锁 | Redis + Redisson | 3.32.0 | 二阶分布式锁的核心基础设施 |
 | 安全 | Spring Security + JWT | jjwt 0.12.5 | 三端鉴权 + Redis Token 黑名单 |
 | AI | DeepSeek API | openai-java 0.18.0 | 智能客服（SSE 流式 + 离线兜底）、出行推荐 |
@@ -75,7 +75,32 @@
 
 ---
 
-## 四、功能模块
+## 四、项目目录结构
+
+```text
+jiangnan-travel/
+├── jiangnan-travel/                 # Spring Boot 后端（Maven）
+│   └── src/main/
+│       ├── java/com/jiangnan/travel/
+│       │   ├── controller/          # REST 接口
+│       │   ├── service/ + impl/     # 业务层
+│       │   ├── mapper/              # MyBatis Mapper
+│       │   ├── entity/ dto/ vo/     # 数据模型
+│       │   ├── security/ config/    # JWT 鉴权与配置
+│       │   ├── websocket/           # 订单状态推送
+│       │   └── aspect/ annotation/  # 切面与注解
+│       └── resources/sql/           # 建表、迁移与种子脚本
+├── jiangnan-travel-web/             # Vue 3 + Vite 前端（乘客/司机/管理三端）
+│   └── src/{api,views,components,stores,router,styles}/
+├── deploy/                          # Docker Compose、Nginx 与 .env.example
+├── docs/                            # 架构、配置、接口与设计文档
+├── tests/ + e2e/                    # API E2E 与端到端脚本
+└── .github/workflows/               # CI（MySQL 8 + Redis 7）
+```
+
+---
+
+## 五、功能模块
 
 - **订单系统**：创建/支付/取消/评价全生命周期；10 状态形式化状态机；全量事件溯源
 - **调度系统** ★：二阶分布式锁防重复派单；距离 40% + 评分 30% + 空闲 20% + 拒单惩罚 10% 加权评分；动态学习层（接单加分、拒单扣分、10 分钟半衰期）；拒单自动重派（最多 3 次）
@@ -88,13 +113,17 @@
 
 ---
 
-## 五、快速开始
+## 六、快速开始
 
 **环境要求**：JDK 17+ / Maven 3.9+ / MySQL 8.0+ / Redis / Node.js 18+
 
 ```bash
-# 1. 初始化数据库（27 表 + 种子数据 + 测试账号）
+# 1. 初始化数据库：先建表，再按顺序执行迁移与种子脚本
 mysql -u root -p < jiangnan-travel/src/main/resources/sql/init.sql
+cd jiangnan-travel/src/main/resources/sql
+cat migration_v1.1.sql migration_v1.2.sql migration_state_machine.sql \
+    migration_optimize.sql seed_data.sql test_accounts.sql | mysql -u root -p smart_travel
+cd -
 
 # 2. 配置环境变量（复制模板并填写；完整说明见 docs/configuration.md）
 cp deploy/.env.example deploy/.env
@@ -106,6 +135,8 @@ cd jiangnan-travel && mvn spring-boot:run
 cd jiangnan-travel-web && npm install && npm run dev
 ```
 
+> 数据库脚本只应在**全新数据库**上按上述顺序执行一次；迁移脚本包含 `DROP INDEX`、`ADD COLUMN` 等非幂等语句，重复执行会报错。
+
 **运行测试**：
 
 ```bash
@@ -116,11 +147,13 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 **Docker 部署**：`cd deploy && docker-compose up -d`（MySQL + Redis + 后端 + 前端 + Nginx），详见 [deploy/DEPLOY_README.md](deploy/DEPLOY_README.md)。
 
-**演示账号**（密码均为 `123456`）：管理员 `admin` · 乘客 `13900001111` · 司机 `13810000001`
+**演示账号**（密码均为 `123456`）：管理员 `admin` · 乘客 `13920000001` · 司机 `13810000001`
+
+> 以上账号、手机号、身份证号与车牌均为**合成测试数据**，仅用于本地隔离环境；不对应任何真实个人或实际账户，不得用于生产或公网部署。
 
 ---
 
-## 六、项目截图
+## 七、项目截图
 
 > 全部截图位于 `docs/screenshots/`（共 13 张）。
 
@@ -159,7 +192,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 七、测试与质量
+## 八、测试与质量
 
 | 维度 | 结果 |
 |------|------|
@@ -172,7 +205,7 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 八、文档索引
+## 九、文档索引
 
 完整文档导航（按"工程"与"求职展示"双轴组织）见 **[docs/README.md](docs/README.md)**。速览：
 
@@ -189,7 +222,19 @@ node tests/test-suite.mjs                        # API 级 E2E（需前后端已
 
 ---
 
-## 九、项目状态
+## 十、已知限制
+
+- **演示账号**：`admin` / `13920000001` / `13810000001` 的密码均为 `123456`，账号、手机号、身份证号与车牌均为合成测试数据，仅用于本地隔离环境。部署到任何可访问环境前必须修改密码，并通过环境变量设置独立的 `JWT_SECRET`。
+- **数据库初始化**：建表、迁移与种子脚本必须按“快速开始”的顺序执行；脚本面向全新数据库，重复执行会失败。
+- **后端测试**：11 个测试类中 8 个使用 `@SpringBootTest`，需要本机 MySQL 8 + Redis；未启动服务时只能运行不依赖容器的 `OrderStateMachineTest` 与 `TravelInsightServiceTest`（本次维护分支实测 23 个用例通过）。
+- **前端依赖**：`vitest@4` 的 peer 要求为 `vite ^6 || ^7 || ^8`，维护分支已将 `vite` 对齐到 `^6.4.6`；前端 6 个 vitest 用例与生产构建均通过。
+- **AI 客服**：需要配置 `DEEPSEEK_API_KEY`；未配置时使用离线兜底知识库，功能受限。
+- **CI**：`.github/workflows/ci.yml` 使用 MySQL 8 + Redis 7 服务容器；后端测试依赖容器内数据库完成初始化。
+- **隐私文件**：`实习材料/`、`实习日志/` 等个人资料不入库，仅在本地保留。
+
+---
+
+## 十一、项目状态
 
 | 维度 | 状态 |
 |------|------|

@@ -2,6 +2,9 @@
 -- 江南出行智慧服务平台 - 数据库优化迁移脚本
 -- 版本: 1.1.0
 -- 日期: 2026-06-24
+-- 说明: 本脚本依赖 init.sql 已建表，只应在全新数据库上按顺序执行一次。
+--       MySQL 8.0 不支持 DROP INDEX IF EXISTS / ADD INDEX IF NOT EXISTS /
+--       DROP COLUMN IF EXISTS（MariaDB 语法），故此处使用标准语法。
 -- =====================================================
 
 USE smart_travel;
@@ -107,8 +110,7 @@ ALTER TABLE t_coupon
     ADD COLUMN deleted TINYINT DEFAULT 0 COMMENT '逻辑删除 0未删 1已删' AFTER status;
 
 ALTER TABLE t_user_coupon
-    ADD COLUMN deleted TINYINT DEFAULT 0 COMMENT '逻辑删除 0未删 1已删' AFTER use_order_id,
-    ADD COLUMN update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间' AFTER create_time;
+    ADD COLUMN deleted TINYINT DEFAULT 0 COMMENT '逻辑删除 0未删 1已删' AFTER use_order_id;
 
 ALTER TABLE t_admin
     ADD COLUMN deleted TINYINT DEFAULT 0 COMMENT '逻辑删除 0未删 1已删' AFTER status;
@@ -179,20 +181,22 @@ CREATE TABLE t_notification (
 -- 9. 清理冗余索引（已被复合索引覆盖的单列索引）
 -- =====================================================
 -- t_order 复合索引 idx_user_status_time / idx_status_create 等已覆盖下列单列索引
-DROP INDEX IF EXISTS idx_user ON t_order;
-DROP INDEX IF EXISTS idx_status ON t_order;
-DROP INDEX IF EXISTS idx_create_time ON t_order;
+DROP INDEX idx_user ON t_order;
+DROP INDEX idx_status ON t_order;
+DROP INDEX idx_create_time ON t_order;
 
 -- =====================================================
--- 10. 清理 t_user 归一化残留字段
+-- 10. t_user 归一化残留字段（暂不删除）
 -- =====================================================
--- preferred_driver_ids 已迁移到 t_user_preferred_driver 归一化表
-ALTER TABLE t_user DROP COLUMN IF EXISTS preferred_driver_ids;
+-- preferred_driver_ids 已迁移到 t_user_preferred_driver 归一化表；
+-- 但当前 User 实体与 Mapper 仍读取该列，删除会导致运行期报错。
+-- 待代码完全迁移后再单独执行 DROP COLUMN。
+-- ALTER TABLE t_user DROP COLUMN preferred_driver_ids;
 
 -- =====================================================
 -- 11. 补充缺失索引
 -- =====================================================
 -- t_order.cancel_time — 取消分析查询
-ALTER TABLE t_order ADD INDEX IF NOT EXISTS idx_cancel_time (cancel_time);
+ALTER TABLE t_order ADD INDEX idx_cancel_time (cancel_time);
 -- t_user_coupon.use_order_id — 优惠券使用关联查询
-ALTER TABLE t_user_coupon ADD INDEX IF NOT EXISTS idx_use_order (use_order_id);
+ALTER TABLE t_user_coupon ADD INDEX idx_use_order (use_order_id);
