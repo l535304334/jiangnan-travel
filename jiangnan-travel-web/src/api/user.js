@@ -1,6 +1,9 @@
 import request from './request'
 
 export const userApi = {
+  smsStatus() {
+    return request.get('/user/sms-status')
+  },
   sendCode(phone) {
     return request.post('/user/send-code', { phone })
   },

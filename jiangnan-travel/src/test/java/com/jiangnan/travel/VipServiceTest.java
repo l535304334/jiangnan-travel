@@ -1,146 +1,97 @@
 package com.jiangnan.travel;
 
-import com.jiangnan.travel.dto.RegisterRequest;
-import com.jiangnan.travel.entity.User;
+import com.jiangnan.travel.entity.UserVip;
 import com.jiangnan.travel.entity.VipLevel;
-import com.jiangnan.travel.mapper.UserMapper;
-import com.jiangnan.travel.mapper.VipLevelMapper;
-import com.jiangnan.travel.service.UserService;
+import com.jiangnan.travel.mapper.UserVipMapper;
 import com.jiangnan.travel.service.VipService;
-import com.jiangnan.travel.vo.LoginVO;
 import com.jiangnan.travel.vo.UserVipVO;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.List;
+import java.time.LocalDateTime;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = "jiangnan.websocket.enabled=false")
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Transactional
 class VipServiceTest {
+
+    private static final long HISTORICAL_USER_ID = Long.MAX_VALUE - 1;
+    private static final BigDecimal DISCOUNT = new BigDecimal("0.85");
 
     @Autowired
     private VipService vipService;
 
     @Autowired
-    private VipLevelMapper vipLevelMapper;
+    private UserVipMapper userVipMapper;
 
-    @Autowired
-    private UserService userService;
+    private VipLevel level;
 
-    @Autowired
-    private UserMapper userMapper;
-
-    @Autowired
-    private StringRedisTemplate redisTemplate;
-
-    private static final String SMS_PREFIX = "sms:code:";
-    private static final String PHONE = String.format("13688%06d", System.currentTimeMillis() % 1_000_000);
-    private static final int VIP_LEVEL = (int)(System.currentTimeMillis() % 9000 + 1000);
-    private static Long userId;
-    private static Long levelId;
-    private static String testCode;
-
-    private String issueCode(String phone) {
-        redisTemplate.delete(SMS_PREFIX + "rate:" + phone);
-        userService.sendCode(phone);
-        return redisTemplate.opsForValue().get(SMS_PREFIX + phone);
-    }
-
-    @Test
-    @Order(1)
-    @DisplayName("创建测试VIP等级")
-    void testCreateVipLevel() {
-        // 防御性清理：若同 level 残留记录则先删除（避免 UNIQUE 约束冲突）
-        vipLevelMapper.delete(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<VipLevel>()
-                .eq(VipLevel::getLevel, VIP_LEVEL));
-
-        VipLevel level = new VipLevel();
-        level.setName("黄金会员");
-        level.setLevel(VIP_LEVEL);
-        level.setDiscount(new BigDecimal("0.85"));
-        level.setMonthlyFee(new BigDecimal("29.9"));
-        level.setYearlyFee(new BigDecimal("299"));
+    @BeforeEach
+    void createVipLevelFixture() {
+        level = new VipLevel();
+        level.setName("历史会员测试等级");
+        level.setLevel(42);
+        level.setDiscount(DISCOUNT);
+        level.setMonthlyFee(new BigDecimal("29.90"));
+        level.setYearlyFee(new BigDecimal("299.00"));
         level.setStatus(1);
-        vipLevelMapper.insert(level);
-        levelId = level.getId();
-        assertNotNull(levelId);
+        vipService.createLevel(level);
     }
 
     @Test
-    @Order(2)
-    @DisplayName("获取VIP等级列表")
-    void testListLevels() {
-        List<VipLevel> levels = vipService.listLevels();
-        assertFalse(levels.isEmpty());
-        assertTrue(levels.stream().anyMatch(l -> l.getId().equals(levelId)));
+    void enabledLevelsRemainVisibleAndAdministratorsCanMaintainThem() {
+        assertThat(vipService.listLevels()).extracting(VipLevel::getId).contains(level.getId());
+
+        level.setStatus(0);
+        vipService.updateLevel(level.getId(), level);
+
+        assertThat(vipService.listLevels()).extracting(VipLevel::getId).doesNotContain(level.getId());
+        assertThat(vipService.listAllLevels()).extracting(VipLevel::getId).contains(level.getId());
+
+        vipService.deleteLevel(level.getId());
+
+        assertThat(vipService.listAllLevels()).extracting(VipLevel::getId).doesNotContain(level.getId());
     }
 
     @Test
-    @Order(3)
-    @DisplayName("用户注册")
-    void testRegister() {
-        testCode = issueCode(PHONE);
-        assertNotNull(testCode);
+    void existingActiveMembershipStillGivesTheConfiguredDiscount() {
+        UserVip membership = seedHistoricalMembership(LocalDateTime.now().plusDays(10));
 
-        RegisterRequest req = new RegisterRequest();
-        req.setPhone(PHONE);
-        req.setCode(testCode);
-        req.setPassword("123456");
-        req.setNickname("VIP测试用户");
-        LoginVO result = userService.register(req);
-        assertNotNull(result.getToken());
-        userId = userMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<User>()
-                        .eq(User::getPhone, PHONE)).getId();
-        assertNotNull(userId);
+        UserVipVO current = vipService.getMyVip(HISTORICAL_USER_ID);
+        assertThat(current.getId()).isEqualTo(membership.getId());
+        assertThat(current.getVipLevel().getId()).isEqualTo(level.getId());
+        assertThat(current.getFeeType()).isEqualTo(1);
+        assertThat(current.getRemainingDays()).isPositive();
+        assertThat(vipService.getVipDiscount(HISTORICAL_USER_ID)).isEqualByComparingTo(DISCOUNT);
     }
 
     @Test
-    @Order(4)
-    @DisplayName("购买VIP（月费）")
-    void testPurchaseVip() {
-        assertDoesNotThrow(() -> vipService.purchase(userId, levelId, 0));
+    void expiredMembershipNoLongerGivesADiscount() {
+        seedHistoricalMembership(LocalDateTime.now().minusDays(1));
+
+        assertThat(vipService.getVipDiscount(HISTORICAL_USER_ID)).isEqualByComparingTo(BigDecimal.ONE);
+        assertThat(vipService.getMyVip(HISTORICAL_USER_ID).getStatus()).isZero();
     }
 
     @Test
-    @Order(5)
-    @DisplayName("获取我的VIP信息")
-    void testGetMyVip() {
-        UserVipVO vo = vipService.getMyVip(userId);
-        assertNotNull(vo);
-        assertNotNull(vo.getVipLevel());
-        assertEquals("黄金会员", vo.getVipLevel().getName());
-        assertEquals(0, vo.getFeeType());
-        assertTrue(vo.getRemainingDays() > 0);
+    void userWithoutMembershipGetsNoDiscount() {
+        assertThat(vipService.getVipDiscount(HISTORICAL_USER_ID)).isEqualByComparingTo(BigDecimal.ONE);
     }
 
-    @Test
-    @Order(6)
-    @DisplayName("获取VIP折扣")
-    void testGetVipDiscount() {
-        BigDecimal discount = vipService.getVipDiscount(userId);
-        assertEquals(0, new BigDecimal("0.85").compareTo(discount));
-    }
-
-    @Test
-    @Order(7)
-    @DisplayName("续费VIP（年费）")
-    void testRenewVip() {
-        assertDoesNotThrow(() -> vipService.purchase(userId, levelId, 1));
-        UserVipVO vo = vipService.getMyVip(userId);
-        assertEquals(1, vo.getFeeType());
-    }
-
-    @Test
-    @Order(8)
-    @DisplayName("非VIP用户折扣应为1.0")
-    void testNoVipDiscount() {
-        BigDecimal discount = vipService.getVipDiscount(999999L);
-        assertEquals(0, BigDecimal.ONE.compareTo(discount));
+    private UserVip seedHistoricalMembership(LocalDateTime endTime) {
+        UserVip membership = new UserVip();
+        membership.setUserId(HISTORICAL_USER_ID);
+        membership.setVipLevelId(level.getId());
+        membership.setFeeType(1);
+        membership.setStartTime(endTime.minusMonths(12));
+        membership.setEndTime(endTime);
+        membership.setStatus(1);
+        userVipMapper.insert(membership);
+        return membership;
     }
 }

@@ -1,72 +1,37 @@
-# 配置与环境变量说明
+# 本地配置
 
-> 唯一事实源：`jiangnan-travel/src/main/resources/application.yml`（默认）与 `application-prod.yml`（生产 profile）。
-> 所有凭据通过环境变量注入，代码与配置文件中不出现真实密钥。
+## 新建数据库
 
----
+仅在全新的独立 MySQL 8 实例执行。`init.sql` 包含重建表语句。已有数据的库不能重跑初始化。脚本位于 [sql](../jiangnan-travel/src/main/resources/sql)，默认库名为 `smart_travel`。
 
-## 一、后端环境变量总表
+1. `init.sql`
+2. `seed_data.sql`
+3. `migration_v1.1.sql`
+4. `migration_v1.2.sql`
+5. `migration_state_machine.sql`
+6. `migration_optimize.sql`
+7. `migration_runtime_schema.sql`
+8. `migration_order_consistency.sql`
 
-| 变量 | 默认值 | 生效范围 | 说明 |
-|------|--------|---------|------|
-| `DB_HOST` | `localhost` | 全部 | MySQL 主机 |
-| `DB_PORT` | `3306` | 全部 | MySQL 端口 |
-| `DB_NAME` | `smart_travel` | 全部 | 业务库名 |
-| `DB_USER` | `root` | 全部 | 数据库用户 |
-| `DB_PASS` | 空（必填） | 全部 | 数据库密码 |
-| `REDIS_HOST` | `localhost` | 仅 prod profile | Redis 主机（默认 profile 固定 localhost） |
-| `REDIS_PORT` | `6379` | 仅 prod profile | Redis 端口 |
-| `JWT_SECRET` | 空（必填） | 全部 | JWT 签名密钥，HS256 要求 ≥256 bit（≥32 字符） |
-| `DEEPSEEK_API_KEY` | 空 | 全部 | DeepSeek AI 密钥；未配置时 AI 客服自动走离线知识库兜底 |
-| `AMAP_WEB_API_KEY` | 空 | 全部 | 高德 Web 服务 Key（后端路径规划） |
-| `AMAP_JS_API_KEY` | 空 | 全部 | 高德 JS API Key |
-| `AMAP_SECURITY_CODE` | 空 | 全部 | 高德安全密钥 |
-| `SPRING_PROFILES_ACTIVE` | 默认 profile | 部署 | 生产部署设为 `prod` |
+使用自定义测试库名时，先创建以 `qa_` 开头的空库，再按 [CI](../.github/workflows/ci.yml) 替换脚本里的库名。只改变连接参数不会改变 SQL 里的 `USE` 语句。
 
-注入方式：
+## 启动参数
 
-- **本地开发/测试**：写入 `deploy/.env`（已被 `.gitignore` 排除），后端测试用 `scripts/test-backend.ps1` 自动加载
-- **Docker 部署**：`deploy/docker-compose.yml` 通过 `env_file` 注入
-- **CI**：`.github/workflows/ci.yml` 的 `env` 块提供 CI 专用值
+本地 Maven 和 Java 进程从当前终端读取环境变量。Compose 使用 `deploy/.env`。本地前端用 `jiangnan-travel-web/.env.local`。仓库只保留空白示例。
 
-## 二、两个 profile 的差异
+| 变量 | 用途 |
+| --- | --- |
+| `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASS` | MySQL 连接。使用项目专用账号 |
+| `SPRING_DATA_REDIS_HOST`、`SPRING_DATA_REDIS_PORT` | 本地 Redis 连接。prod 配置也可用 `REDIS_HOST`、`REDIS_PORT` |
+| `JWT_SECRET` | 每个环境独立生成随机签名密钥，至少 32 字节 |
+| `SPRING_PROFILES_ACTIVE` | 设为 `prod` 后关闭接口文档和 SQL 输出。数据库连接默认要求 TLS |
+| `ADMIN_BOOTSTRAP_ENABLED`、`ADMIN_BOOTSTRAP_USERNAME`、`ADMIN_BOOTSTRAP_PASSWORD` | 仅 prod 且管理员表为空时可创建首个管理员。用户名为 3 至 32 位字母、数字、点、下划线或短横线。密码至少 12 个字符，最多 72 字节。创建后关闭并移除参数 |
+| `DEEPSEEK_API_KEY` | 聊天和班线规划共用。未配置时隐藏聊天，班线仍可在本地比较 |
+| `SMS_GATEWAY_URL`、`SMS_GATEWAY_TOKEN` | 短信服务接收带 Bearer 认证的 POST，请求体为 phone 和 code。生产使用 HTTPS。未配置时已有账号仍可用密码登录 |
+| `AMAP_WEB_API_KEY` | 后端地图服务。缺少地图配置时可用坐标下单 |
+| `VITE_AMAP_KEY`、`VITE_AMAP_SECURITY_JS_CODE` | 浏览器地图配置，构建时写入前端资源。请限制可用域名，不可填入后端私钥 |
+| `JIANGNAN_API_BASE` | Vite 的 API 和 WebSocket 代理目标。后端只监听回环 IPv4 时建议明确设为 `http://127.0.0.1:8080` |
 
-| 配置项 | 默认（开发） | prod |
-|--------|-------------|------|
-| MySQL SSL | `useSSL=false` + `allowPublicKeyRetrieval` | `useSSL=true&requireSSL=true` |
-| Redis 地址 | 固定 `localhost:6379` | `${REDIS_HOST}:${REDIS_PORT}` |
-| MyBatis SQL 日志 | stdout 全量打印 | 关闭 |
-| Swagger / Knife4j | 开启（`/doc.html`） | 全部关闭 |
-| 日志级别 | `com.jiangnan.travel: debug` | `info`，Spring 组件 `warn` |
+首次体验可使用[隔离测试账号](../tests/README.md)。普通初始化不会自动写入乘客、司机和管理员。不要把测试账号用于正式环境。
 
-## 三、关键固定配置（application.yml）
-
-| 项 | 值 | 说明 |
-|----|-----|------|
-| 服务端口 | `8080` | 前端 dev 代理与 Nginx 反代目标 |
-| JWT 过期 | `86400000` ms（24h） | 登出/改密即时失效由 Redis Token 黑名单实现 |
-| Hikari 连接池 | min 5 / max 20 | |
-| Spring Cache | Redis，TTL 10min，前缀 `jiangnan` | 缓存名：`carTypes` `landmarks` `cityQuotes` `hotDestinations` `dashboard` |
-| MyBatis-Plus | 驼峰映射 + 逻辑删除（`deleted` 1/0） | mapper XML 位于 `resources/mapper/` |
-| Jackson | `yyyy-MM-dd HH:mm:ss`，Asia/Shanghai，忽略 null 字段 | |
-
-## 四、前端环境变量（`jiangnan-travel-web/.env`）
-
-| 变量 | 说明 |
-|------|------|
-| `VITE_AMAP_KEY` | 高德 JS API Key（客户端公开性质，靠高德控制台域名白名单保护） |
-| `VITE_AMAP_SECURITY_JS_CODE` | 高德安全密钥 |
-| `VITE_API_BASE_URL` | API 基础路径，默认 `/api`（dev 由 Vite 代理到 `localhost:8080`） |
-| `VITE_IMAGE_CDN_BASE` | 头像/图片生成 CDN 地址 |
-
-模板：`jiangnan-travel-web/.env.example`。注意 `VITE_*` 变量会打进浏览器产物，**禁止**放入任何服务端密钥。
-
-## 五、测试环境要求
-
-后端 10 个测试类中 9 个为 `@SpringBootTest` 集成测试，要求：本机 MySQL（含已初始化的 `smart_travel` 库）+ Redis 运行中，且 `DB_PASS`、`JWT_SECRET` 已注入。**推荐统一入口**：
-
-```bash
-powershell -File scripts/test-backend.ps1
-```
-
-纯单元测试（无需任何外部依赖）：`OrderStateMachineTest`、`TravelInsightServiceTest`。
+[默认配置](../jiangnan-travel/src/main/resources/application.yml) · [生产配置](../jiangnan-travel/src/main/resources/application-prod.yml)

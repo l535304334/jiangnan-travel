@@ -15,6 +15,7 @@
 </template>
 
 <script setup>
+import { ElIcon } from 'element-plus'
 import { ref, computed, watch } from 'vue'
 import { getAvatarUrl, getDriverAvatarUrl, getAdminAvatarUrl, getAiAvatarUrl } from '@/utils/imageCDN'
 

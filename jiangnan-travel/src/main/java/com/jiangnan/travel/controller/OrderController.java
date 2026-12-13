@@ -20,7 +20,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/order")
 @RequiredArgsConstructor
-@Tag(name = "订单管理", description = "打车订单的创建、查询、支付、取消")
+@Tag(name = "订单管理", description = "打车订单的创建、查询、取消和评价")
 public class OrderController {
 
     private final OrderService orderService;
@@ -30,7 +30,8 @@ public class OrderController {
     @Operation(summary = "预估价格", description = "预估行程距离/时长/费用")
     public Result<?> estimate(@Valid @RequestBody EstimateRequest request,
                                Authentication authentication) {
-        if (authentication != null) {
+        if (authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_USER".equals(authority.getAuthority()))) {
             request.setUserId((Long) authentication.getPrincipal());
         }
         return Result.ok(pricingService.estimate(request));
@@ -65,7 +66,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('USER','DRIVER')")
+    @PreAuthorize("hasRole('USER')")
     @Operation(summary = "订单详情", description = "查询订单详情")
     public Result<OrderVO> detail(@PathVariable Long id, Authentication authentication) {
         Long userId = (Long) authentication.getPrincipal();
@@ -85,12 +86,11 @@ public class OrderController {
     }
 
     @GetMapping("/{id}/share")
-    @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "行程分享", description = "分享行程信息（需登录）")
-    public Result<Map<String, String>> share(@PathVariable Long id) {
-        return Result.ok(Map.of("shareUrl",
-                "https://travel.jiangnan.com/s/" + id,
-                "shareText", "我正在使用江南出行，点击查看我的行程"));
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "取得自己的行程链接")
+    public Result<Map<String, String>> share(@PathVariable Long id, Authentication authentication) {
+        orderService.getById(id, (Long) authentication.getPrincipal());
+        return Result.ok(Map.of("shareUrl", "/trip/" + id, "shareText", "江南出行行程"));
     }
 
     @PostMapping("/{id}/reorder")
@@ -103,18 +103,8 @@ public class OrderController {
         req.setStartAddress(old.getStartAddress()); req.setStartLat(old.getStartLat()); req.setStartLng(old.getStartLng());
         req.setEndAddress(old.getEndAddress()); req.setEndLat(old.getEndLat()); req.setEndLng(old.getEndLng());
         req.setDistance(old.getDistance()); req.setDuration(old.getDuration());
-        req.setCarTypeId(1L);
+        req.setCarTypeId(old.getCarTypeId());
         return Result.ok(orderService.create(req, userId));
-    }
-
-    @PutMapping("/{id}/pay")
-    @PreAuthorize("hasRole('USER')")
-    @LogOperation("支付订单")
-    @Operation(summary = "支付订单", description = "支付指定订单")
-    public Result<?> pay(@PathVariable Long id, Authentication authentication) {
-        Long userId = (Long) authentication.getPrincipal();
-        orderService.pay(id, userId);
-        return Result.ok("支付成功");
     }
 
     @PostMapping("/{id}/review")

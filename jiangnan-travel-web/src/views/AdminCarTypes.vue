@@ -59,7 +59,7 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCard, ElMessage, ElPagination, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { adminApi } from '@/api/admin'
 
 const loading = ref(false)

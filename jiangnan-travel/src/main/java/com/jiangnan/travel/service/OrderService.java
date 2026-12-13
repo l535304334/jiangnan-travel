@@ -15,6 +15,10 @@ public interface OrderService {
 
     OrderVO getById(Long orderId, Long userId);
 
+    OrderVO getDriverOrder(Long orderId, Long driverId);
+
+    List<OrderVO> listActiveByDriver(Long driverId);
+
     List<OrderVO> listByUser(Long userId, Integer status, Integer page, Integer size);
 
     /** 用户历史订单总数（首页看板用）。 */
@@ -31,8 +35,6 @@ public interface OrderService {
     OrderVO startTrip(Long orderId, Long driverId);
 
     OrderVO complete(Long orderId, Long driverId);
-
-    void pay(Long orderId, Long userId);
 
     void review(Long orderId, Long userId, Integer rating, String tags, String content);
 

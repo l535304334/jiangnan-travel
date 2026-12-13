@@ -2,9 +2,6 @@
 -- 江南出行智慧服务平台 - 数据库优化迁移脚本
 -- 版本: 1.1.0
 -- 日期: 2026-06-24
--- 说明: 本脚本依赖 init.sql 已建表，只应在全新数据库上按顺序执行一次。
---       MySQL 8.0 不支持 DROP INDEX IF EXISTS / ADD INDEX IF NOT EXISTS /
---       DROP COLUMN IF EXISTS（MariaDB 语法），故此处使用标准语法。
 -- =====================================================
 
 USE smart_travel;
@@ -63,8 +60,7 @@ ALTER TABLE t_review
 -- 说明：原 t_user.preferred_driver_ids VARCHAR(255) 存储 JSON 数组，违反第一范式
 -- 新表将其规范化，每行记录一个偏好关系
 
-DROP TABLE IF EXISTS t_user_preferred_driver;
-CREATE TABLE t_user_preferred_driver (
+CREATE TABLE IF NOT EXISTS t_user_preferred_driver (
     id          BIGINT          PRIMARY KEY AUTO_INCREMENT  COMMENT '主键ID',
     user_id     BIGINT          NOT NULL                    COMMENT '用户ID',
     driver_id   BIGINT          NOT NULL                    COMMENT '司机ID',
@@ -161,8 +157,7 @@ ALTER TABLE t_user_address
 -- 8. 新增通知表 t_notification
 -- =====================================================
 
-DROP TABLE IF EXISTS t_notification;
-CREATE TABLE t_notification (
+CREATE TABLE IF NOT EXISTS t_notification (
     id              BIGINT          PRIMARY KEY AUTO_INCREMENT  COMMENT '通知ID',
     user_id         BIGINT          NOT NULL                    COMMENT '接收用户ID',
     type            VARCHAR(32)     NOT NULL                    COMMENT '通知类型 ORDER_CREATED/ORDER_ACCEPTED/ORDER_STARTED/ORDER_COMPLETED/ORDER_CANCELLED/SYSTEM',
@@ -178,23 +173,7 @@ CREATE TABLE t_notification (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息通知表';
 
 -- =====================================================
--- 9. 清理冗余索引（已被复合索引覆盖的单列索引）
--- =====================================================
--- t_order 复合索引 idx_user_status_time / idx_status_create 等已覆盖下列单列索引
-DROP INDEX idx_user ON t_order;
-DROP INDEX idx_status ON t_order;
-DROP INDEX idx_create_time ON t_order;
-
--- =====================================================
--- 10. t_user 归一化残留字段（暂不删除）
--- =====================================================
--- preferred_driver_ids 已迁移到 t_user_preferred_driver 归一化表；
--- 但当前 User 实体与 Mapper 仍读取该列，删除会导致运行期报错。
--- 待代码完全迁移后再单独执行 DROP COLUMN。
--- ALTER TABLE t_user DROP COLUMN preferred_driver_ids;
-
--- =====================================================
--- 11. 补充缺失索引
+-- 9. 补充取消分析和优惠券关联索引
 -- =====================================================
 -- t_order.cancel_time — 取消分析查询
 ALTER TABLE t_order ADD INDEX idx_cancel_time (cancel_time);

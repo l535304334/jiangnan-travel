@@ -17,6 +17,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class UserServiceTest {
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.jiangnan.travel.service.SmsGateway smsGateway;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureSmsFixture() {
+        org.mockito.Mockito.when(smsGateway.available()).thenReturn(true);
+    }
+
     @Autowired
     private UserService userService;
 
@@ -37,6 +45,9 @@ class UserServiceTest {
         testCode = issueCode(TEST_PHONE);
         assertNotNull(testCode, "验证码不应为空");
         assertEquals(6, testCode.length(), "验证码应为6位");
+        org.mockito.Mockito.verify(smsGateway).send(TEST_PHONE, testCode);
+        assertEquals(9002, assertThrows(com.jiangnan.travel.common.BusinessException.class,
+                () -> userService.sendCode(TEST_PHONE)).getCode());
     }
 
     @Test
@@ -77,6 +88,8 @@ class UserServiceTest {
         req.setCode(testCode);
         LoginVO result = userService.login(req);
         assertNotNull(result.getToken(), "登录应返回Token");
+        assertEquals(1006, assertThrows(com.jiangnan.travel.common.BusinessException.class,
+                () -> userService.login(req)).getCode());
     }
 
     @Test

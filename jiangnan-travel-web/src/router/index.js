@@ -1,31 +1,20 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
-/**
- * 解码 JWT 并检查是否过期
- * @param {string} token JWT token
- * @returns {boolean} true=已过期或无效, false=未过期
- */
-function isTokenExpired(token) {
-  if (!token) return true
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]))
-    // exp 是 Unix 时间戳（秒），当前时间需转为秒
-    return Date.now() >= payload.exp * 1000
-  } catch {
-    // 无法解码的 token 视为过期
-    return true
-  }
-}
+import { clearLegacyCredentials, clearSession, sessions, validSession } from '@/stores/session'
 
-/** 清除所有登录状态 */
-function clearAllAuth() {
-  localStorage.removeItem('token')
-  localStorage.removeItem('userInfo')
-  localStorage.removeItem('adminToken')
-  localStorage.removeItem('adminInfo')
-  localStorage.removeItem('driverToken')
-  localStorage.removeItem('driverInfo')
+function clearLegacyPaymentPasswords() {
+  try {
+    const storage = window.localStorage
+    for (let index = storage.length - 1; index >= 0; index--) {
+      const key = storage.key(index)
+      if (key && /^payment_pwd_[0-9]+$/.test(key)) {
+        storage.removeItem(key)
+      }
+    }
+  } catch {
+    console.warn('无法清理旧版支付密码')
+  }
 }
 
 const routes = [
@@ -40,16 +29,14 @@ const routes = [
       { path: 'order-list', name: 'OrderList', component: () => import('@/views/OrderList.vue'), meta: { title: '订单' } },
       { path: 'order/:id', name: 'OrderDetail', component: () => import('@/views/OrderDetail.vue'), meta: { title: '订单详情' } },
       { path: 'order/:id/review', name: 'OrderReview', component: () => import('@/views/ReviewOrder.vue'), meta: { title: '评价订单' } },
-      { path: 'payment/:id', name: 'Payment', component: () => import('@/views/Payment.vue'), meta: { title: '支付' } },
       { path: 'invoice-center', name: 'InvoiceCenter', component: () => import('@/views/InvoiceCenter.vue'), meta: { title: '发票中心' } },
-      { path: 'invoice-apply', name: 'InvoiceApply', component: () => import('@/views/InvoiceApply.vue'), meta: { title: '申请发票' } },
       { path: 'bus-line', name: 'BusLine', component: () => import('@/views/BusLine.vue'), meta: { title: '城际班线' } },
       { path: 'trip/:id', name: 'TripTracking', component: () => import('@/views/TripTracking.vue'), meta: { title: '行程追踪' } },
       { path: 'address', name: 'AddressManage', component: () => import('@/views/AddressManage.vue'), meta: { title: '收藏地址' } },
       { path: 'coupon', name: 'CouponCenter', component: () => import('@/views/CouponCenter.vue'), meta: { title: '优惠券' } },
       { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { title: '我的' } },
       { path: 'security-settings', name: 'SecuritySettings', component: () => import('@/views/SecuritySettings.vue'), meta: { title: '安全设置' } },
-      { path: 'about-company', name: 'AboutCompany', component: () => import('@/views/AboutCompany.vue'), meta: { title: '关于我们' } },
+      { path: 'about-company', name: 'AboutCompany', component: () => import('@/views/AboutCompany.vue'), meta: { title: '关于江南出行' } },
       { path: 'message-center', name: 'MessageCenter', component: () => import('@/views/MessageCenter.vue'), meta: { title: '消息中心' } },
       { path: 'campaign-list', name: 'CampaignList', component: () => import('@/views/CampaignList.vue'), meta: { title: '活动中心' } },
       { path: 'campaign/:id', name: 'CampaignDetail', component: () => import('@/views/CampaignDetail.vue'), meta: { title: '活动详情' } },
@@ -68,11 +55,11 @@ const routes = [
     children: [
       { path: 'home', name: 'DriverHome', component: () => import('@/views/DriverHome.vue'), meta: { title: '司机端' } },
       { path: 'order/:id', name: 'DriverOrder', component: () => import('@/views/DriverOrder.vue'), meta: { title: '订单详情' } },
-      { path: 'earnings', name: 'DriverEarnings', component: () => import('@/views/DriverEarnings.vue'), meta: { title: '收入' } },
+      { path: 'earnings', name: 'DriverEarnings', component: () => import('@/views/DriverEarnings.vue'), meta: { title: '订单参考费用' } },
       { path: 'profile', name: 'DriverProfile', component: () => import('@/views/DriverProfile.vue'), meta: { title: '个人' } }
     ]
   },
-  { path: '/driver/login', redirect: '/login' },
+  { path: '/driver/login', redirect: { name: 'Login', query: { role: 'driver' } } },
   {
     path: '/admin',
     component: () => import('@/views/AdminLayout.vue'),
@@ -91,16 +78,9 @@ const routes = [
       { path: 'profile', name: 'AdminProfile', component: () => import('@/views/AdminProfile.vue'), meta: { title: '个人资料' } }
     ]
   },
-  { path: '/admin/login', redirect: '/login' },
+  { path: '/admin/login', redirect: { name: 'Login', query: { role: 'admin' } } },
   { path: '/orders', redirect: '/order-list' }
 ]
-
-// 三端鉴权配置：角色 → token 存储键 + 登录页
-const AUTH_CONFIG = {
-  user: { tokenKey: 'token', loginPath: '/login' },
-  driver: { tokenKey: 'driverToken', loginPath: '/driver/login' },
-  admin: { tokenKey: 'adminToken', loginPath: '/admin/login' }
-}
 
 const router = createRouter({
   history: createWebHistory(),
@@ -111,6 +91,11 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
+  if (from === START_LOCATION) {
+    clearLegacyPaymentPasswords()
+    clearLegacyCredentials()
+  }
+
   // 设置页面标题
   if (to.meta.title) {
     document.title = `${to.meta.title} - 江南出行`
@@ -120,12 +105,10 @@ router.beforeEach((to, from, next) => {
   const required = to.matched.find(r => r.meta.requiresAuth)?.meta.requiresAuth
   if (!required) return next()
 
-  const { tokenKey, loginPath } = AUTH_CONFIG[required]
-  const token = localStorage.getItem(tokenKey)
-  if (!token || isTokenExpired(token)) {
-    clearAllAuth()
-    ElMessage.warning('登录已过期，请重新登录')
-    return next(loginPath)
+  if (!validSession(required)) {
+    clearSession(required)
+    ElMessage.warning('请登录对应账号')
+    return next(sessions[required].loginPath)
   }
   next()
 })

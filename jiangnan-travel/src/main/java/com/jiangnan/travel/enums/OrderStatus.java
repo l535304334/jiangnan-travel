@@ -36,16 +36,15 @@ public enum OrderStatus {
         return ALLOWED_TRANSITIONS.getOrDefault(this, EnumSet.noneOf(OrderStatus.class)).contains(from);
     }
 
-    // ── 合法流转表（仅增量，不删除已有流转）──
+    // 旧支付状态码保留用于读历史数据。
     private static final java.util.Map<OrderStatus, Set<OrderStatus>> ALLOWED_TRANSITIONS = java.util.Map.of(
-        PAID,             EnumSet.of(CREATED),
-        DRIVER_ASSIGNED,  EnumSet.of(PAID),
-        ASSIGNED,         EnumSet.of(PAID, DRIVER_ASSIGNED),     // 兼容老路径 + 新路径
+        CREATED,          EnumSet.of(DRIVER_ASSIGNED),
+        DRIVER_ASSIGNED,  EnumSet.of(CREATED, PAID),
+        ASSIGNED,         EnumSet.of(CREATED, PAID, DRIVER_ASSIGNED),
         ARRIVED,          EnumSet.of(ASSIGNED),
         IN_PROGRESS,      EnumSet.of(ARRIVED),
         COMPLETED,        EnumSet.of(IN_PROGRESS),
         CANCELLED,        EnumSet.of(CREATED, PAID, DRIVER_ASSIGNED, ASSIGNED, ARRIVED),
-        REFUNDED,         EnumSet.of(COMPLETED, CANCELLED),
         RISK_BLOCKED,     EnumSet.of(CREATED)
     );
 

@@ -13,5 +13,9 @@ public interface CouponService {
 
     void claim(Long userId, Long couponId);
 
+    CampaignClaim claimCampaignCoupons(Long userId, List<Long> couponIds);
+
+    record CampaignClaim(int issued, int alreadyClaimed, int unavailable) {}
+
     void grantNewUserCoupons(Long userId);
 }

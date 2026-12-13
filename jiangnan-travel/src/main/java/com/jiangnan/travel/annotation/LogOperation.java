@@ -11,7 +11,7 @@ public @interface LogOperation {
 
     String value() default "";
 
-    boolean saveRequestParams() default true;
+    boolean saveRequestParams() default false;
 
     boolean saveResponse() default false;
 }

@@ -14,7 +14,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { aiApi } from '@/api/ai'
-import { ElMessage } from 'element-plus'
+import { ElEmpty, ElMessage, ElTag } from 'element-plus'
 
 const loading = ref(false)
 const quotes = ref([])

@@ -2,8 +2,9 @@ package com.jiangnan.travel.controller;
 
 import com.jiangnan.travel.annotation.LogOperation;
 import com.jiangnan.travel.common.Result;
+import com.jiangnan.travel.security.BrowserSession;
+import jakarta.servlet.http.HttpServletResponse;
 import com.jiangnan.travel.dto.*;
-import com.jiangnan.travel.security.TokenBlacklistService;
 import com.jiangnan.travel.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,7 +13,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -23,9 +23,17 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;
-    private final TokenBlacklistService blacklistService;
+    private final BrowserSession browserSession;
+
+    @GetMapping("/sms-status")
+    @PreAuthorize("permitAll()")
+    @Operation(summary = "查询短信服务是否已配置")
+    public Result<?> smsStatus() {
+        return Result.ok(java.util.Map.of("available", userService.smsAvailable()));
+    }
 
     @PostMapping("/send-code")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "发送验证码", description = "向指定手机号发送登录验证码")
     public Result<?> sendCode(@Valid @RequestBody SendCodeRequest request) {
         userService.sendCode(request.getPhone());
@@ -35,22 +43,25 @@ public class UserController {
     @PostMapping("/login")
     @PreAuthorize("permitAll()")
     @Operation(summary = "验证码登录", description = "使用手机号+验证码登录")
-    public Result<?> login(@Valid @RequestBody LoginRequest request) {
-        return Result.ok(userService.login(request));
+    public Result<?> login(@Valid @RequestBody LoginRequest request,
+                           HttpServletRequest httpRequest, HttpServletResponse response) {
+        return Result.ok(browserSession.login("user", () -> userService.login(request), httpRequest, response));
     }
 
     @PostMapping("/login-password")
     @PreAuthorize("permitAll()")
     @Operation(summary = "密码登录", description = "使用手机号+密码登录")
-    public Result<?> passwordLogin(@Valid @RequestBody PasswordLoginRequest request) {
-        return Result.ok(userService.passwordLogin(request));
+    public Result<?> passwordLogin(@Valid @RequestBody PasswordLoginRequest request,
+                           HttpServletRequest httpRequest, HttpServletResponse response) {
+        return Result.ok(browserSession.login("user", () -> userService.passwordLogin(request), httpRequest, response));
     }
 
     @PostMapping("/register")
     @PreAuthorize("permitAll()")
     @Operation(summary = "用户注册", description = "注册新用户")
-    public Result<?> register(@Valid @RequestBody RegisterRequest request) {
-        return Result.ok(userService.register(request));
+    public Result<?> register(@Valid @RequestBody RegisterRequest request,
+                           HttpServletRequest httpRequest, HttpServletResponse response) {
+        return Result.ok(browserSession.login("user", () -> userService.register(request), httpRequest, response));
     }
 
     @GetMapping("/profile")
@@ -77,25 +88,18 @@ public class UserController {
     @Operation(summary = "修改登录密码", description = "验证旧密码并更新登录密码，同时使当前 token 失效")
     public Result<?> changePassword(@Valid @RequestBody ChangePasswordRequest request,
                                      Authentication authentication,
-                                     HttpServletRequest httpRequest) {
+                                     HttpServletRequest httpRequest, HttpServletResponse response) {
         Long userId = (Long) authentication.getPrincipal();
         userService.updatePassword(userId, request.getOldPassword(), request.getNewPassword());
-        blacklistCurrentToken(httpRequest);
+        browserSession.revoke(httpRequest, response);
         return Result.ok("密码修改成功，请重新登录");
     }
 
     @PostMapping("/logout")
     @Operation(summary = "登出", description = "登出并使当前 token 失效")
-    public Result<?> logout(HttpServletRequest request) {
-        blacklistCurrentToken(request);
+    public Result<?> logout(HttpServletRequest request, HttpServletResponse response) {
+        browserSession.revoke(request, response);
         return Result.ok("已登出");
     }
 
-    /** 从 Authorization header 提取 token 并加入黑名单 */
-    private void blacklistCurrentToken(HttpServletRequest request) {
-        String bearer = request.getHeader("Authorization");
-        if (StringUtils.hasText(bearer) && bearer.startsWith("Bearer ")) {
-            blacklistService.blacklist(bearer.substring(7));
-        }
-    }
 }

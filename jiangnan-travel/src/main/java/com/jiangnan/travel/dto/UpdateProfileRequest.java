@@ -7,12 +7,12 @@ import lombok.Data;
 @Schema(description = "修改个人信息请求")
 public class UpdateProfileRequest {
 
-    @Schema(description = "昵称", example = "张三")
+    @Schema(description = "昵称")
     private String nickname;
 
     @Schema(description = "头像URL", example = "https://example.com/avatar.png")
     private String avatar;
 
-    @Schema(description = "手机号", example = "13800138000")
+    @Schema(description = "手机号")
     private String phone;
 }

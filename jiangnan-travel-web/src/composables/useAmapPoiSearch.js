@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { aiApi } from '@/api/ai'
 
 /**
  * 高德地图 POI 搜索 composable
@@ -11,6 +12,7 @@ export function useAmapPoiSearch() {
   const loaded = ref(false)
 
   let readyPromise = null
+  let sequence = 0
 
   /** 确保 AMap 及所需插件已加载 */
   const ensureReady = () => {
@@ -22,9 +24,11 @@ export function useAmapPoiSearch() {
 
       window._AMapSecurityConfig = { securityJsCode: securityCode }
 
+      const timeout = setTimeout(() => resolve(false), 4000)
       const waitLoad = () => {
         if (window.AMap) {
           window.AMap.plugin(['AMap.AutoComplete', 'AMap.PlaceSearch'], () => {
+            clearTimeout(timeout)
             loaded.value = true
             resolve(true)
           })
@@ -63,13 +67,29 @@ export function useAmapPoiSearch() {
       suggestions.value = []
       return
     }
+    const query = ++sequence
     const ok = await ensureReady()
-    if (!ok) { suggestions.value = []; return }
+    if (query !== sequence) return
+    if (!ok) {
+      searching.value = true
+      try {
+        const { data } = await aiApi.searchLandmarks(keyword.trim())
+        if (query === sequence) suggestions.value = (data || []).slice(0, 8).map(place => ({
+          name: place.name, address: place.city, lat: place.lat, lng: place.lng
+        }))
+      } catch {
+        if (query === sequence) suggestions.value = []
+      } finally {
+        if (query === sequence) searching.value = false
+      }
+      return
+    }
 
     searching.value = true
     try {
       const auto = new window.AMap.AutoComplete({ city, citylimit: true })
       auto.search(keyword, (status, result) => {
+        if (query !== sequence) return
         if (status === 'complete' && result.info === 'OK') {
           suggestions.value = (result.tips || []).slice(0, 8).map(tip => ({
             name: tip.name,
@@ -111,6 +131,8 @@ export function useAmapPoiSearch() {
   }
 
   const clear = () => {
+    sequence++
+    searching.value = false
     suggestions.value = []
   }
 

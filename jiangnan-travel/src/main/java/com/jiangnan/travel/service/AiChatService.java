@@ -9,6 +9,8 @@ import java.util.List;
 
 public interface AiChatService {
 
+    boolean available();
+
     ChatVO chat(ChatRequest request, Long userId);
 
     SseEmitter chatStream(ChatRequest request, Long userId);

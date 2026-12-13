@@ -2,28 +2,43 @@ package com.jiangnan.travel;
 
 import com.jiangnan.travel.enums.DriverStatus;
 import com.jiangnan.travel.enums.OrderStatus;
-import com.jiangnan.travel.enums.PaymentStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 订单状态机 + 支付状态 单元测试。
+ * 订单状态机 单元测试。
  * ponytail: pure unit tests, no Spring context needed.
  */
-@DisplayName("订单状态机 & 支付状态")
+@DisplayName("订单状态机")
 class OrderStateMachineTest {
+
+    @Test
+    void newOrderCanBeDispatchedOrAcceptedWithoutPayment() {
+        assertTrue(OrderStatus.DRIVER_ASSIGNED.canTransitionFrom(OrderStatus.CREATED));
+        assertTrue(OrderStatus.ASSIGNED.canTransitionFrom(OrderStatus.CREATED));
+    }
+
+    @Test
+    void rejectedAssignmentCanReturnToWaiting() {
+        assertTrue(OrderStatus.CREATED.canTransitionFrom(OrderStatus.DRIVER_ASSIGNED));
+    }
+
+    @Test
+    void historicalPaymentStatusesCanBeReadButNotEntered() {
+        assertEquals(OrderStatus.PAID, OrderStatus.fromCode(7));
+        assertEquals(OrderStatus.REFUNDED, OrderStatus.fromCode(8));
+        assertFalse(OrderStatus.PAID.canTransitionFrom(OrderStatus.CREATED));
+        assertFalse(OrderStatus.REFUNDED.canTransitionFrom(OrderStatus.COMPLETED));
+    }
 
     // ── OrderStatus 流转规则 ──
 
     @Test
-    @DisplayName("合法流转: CREATED → PAID → DRIVER_ASSIGNED → ASSIGNED → ARRIVED → IN_PROGRESS → COMPLETED")
+    @DisplayName("合法流转: CREATED → DRIVER_ASSIGNED → ASSIGNED → ARRIVED → IN_PROGRESS → COMPLETED")
     void validFullFlow() {
-        assertTrue(OrderStatus.PAID.canTransitionFrom(OrderStatus.CREATED));
-        assertTrue(OrderStatus.DRIVER_ASSIGNED.canTransitionFrom(OrderStatus.PAID));
+        assertTrue(OrderStatus.DRIVER_ASSIGNED.canTransitionFrom(OrderStatus.CREATED));
         assertTrue(OrderStatus.ASSIGNED.canTransitionFrom(OrderStatus.DRIVER_ASSIGNED),
                 "新路径: DRIVER_ASSIGNED → ASSIGNED");
         assertTrue(OrderStatus.ARRIVED.canTransitionFrom(OrderStatus.ASSIGNED));
@@ -34,6 +49,7 @@ class OrderStateMachineTest {
     @Test
     @DisplayName("兼容老路径: CREATED → PAID → ASSIGNED (直接)")
     void legacyFlowPaidToAssigned() {
+        assertTrue(OrderStatus.DRIVER_ASSIGNED.canTransitionFrom(OrderStatus.PAID));
         assertTrue(OrderStatus.ASSIGNED.canTransitionFrom(OrderStatus.PAID),
                 "老路径 PAID→ASSIGNED 必须保持兼容");
     }
@@ -51,13 +67,6 @@ class OrderStateMachineTest {
         assertTrue(OrderStatus.CANCELLED.canTransitionFrom(OrderStatus.PAID));
         assertTrue(OrderStatus.CANCELLED.canTransitionFrom(OrderStatus.ASSIGNED));
         assertTrue(OrderStatus.CANCELLED.canTransitionFrom(OrderStatus.ARRIVED));
-    }
-
-    @Test
-    @DisplayName("合法退款: COMPLETED → REFUNDED, CANCELLED → REFUNDED")
-    void validRefunds() {
-        assertTrue(OrderStatus.REFUNDED.canTransitionFrom(OrderStatus.COMPLETED));
-        assertTrue(OrderStatus.REFUNDED.canTransitionFrom(OrderStatus.CANCELLED));
     }
 
     @Test
@@ -102,26 +111,6 @@ class OrderStateMachineTest {
     void fromCodeInvalidThrows() {
         assertThrows(IllegalArgumentException.class, () -> OrderStatus.fromCode(99));
         assertThrows(IllegalArgumentException.class, () -> OrderStatus.fromCode(-1));
-    }
-
-    // ── PaymentStatus ──
-
-    @ParameterizedTest
-    @EnumSource(PaymentStatus.class)
-    @DisplayName("PaymentStatus 所有值都有有效 code/label")
-    void paymentStatusHasCodeAndLabel(PaymentStatus s) {
-        assertTrue(s.getCode() >= 0, s + " code should be >= 0");
-        assertNotNull(s.getLabel(), s + " label should not be null");
-        assertFalse(s.getLabel().isEmpty(), s + " label should not be empty");
-    }
-
-    @Test
-    @DisplayName("PaymentStatus fromCode 往返一致")
-    void paymentStatusRoundTrip() {
-        assertEquals(PaymentStatus.PENDING, PaymentStatus.fromCode(0));
-        assertEquals(PaymentStatus.PAID, PaymentStatus.fromCode(1));
-        assertEquals(PaymentStatus.FAILED, PaymentStatus.fromCode(2));
-        assertEquals(PaymentStatus.REFUNDED, PaymentStatus.fromCode(3));
     }
 
     // ── v1.2: DriverStatus ──

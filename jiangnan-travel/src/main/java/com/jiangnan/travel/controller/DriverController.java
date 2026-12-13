@@ -2,6 +2,9 @@ package com.jiangnan.travel.controller;
 
 import com.jiangnan.travel.annotation.LogOperation;
 import com.jiangnan.travel.common.Result;
+import com.jiangnan.travel.security.BrowserSession;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import com.jiangnan.travel.dto.DriverLoginRequest;
 import com.jiangnan.travel.dto.DriverLocationUpdateRequest;
 import com.jiangnan.travel.dto.DriverRegisterRequest;
@@ -23,19 +26,21 @@ import org.springframework.web.bind.annotation.*;
 public class DriverController {
 
     private final DriverService driverService;
+    private final BrowserSession browserSession;
 
     @PostMapping("/login")
     @PreAuthorize("permitAll()")
     @Operation(summary = "司机登录", description = "司机登录")
-    public Result<?> login(@Valid @RequestBody DriverLoginRequest request) {
-        return Result.ok(driverService.login(request.getPhone()));
+    public Result<?> login(@Valid @RequestBody DriverLoginRequest request,
+                           HttpServletRequest httpRequest, HttpServletResponse response) {
+        return Result.ok(browserSession.login("driver", () -> driverService.login(request.getPhone(), request.getPassword()), httpRequest, response));
     }
 
     @PostMapping("/register")
-    @PreAuthorize("permitAll()")
-    @Operation(summary = "司机注册", description = "注册新司机")
-    public Result<?> register(@Valid @RequestBody DriverRegisterRequest request) {
-        driverService.register(request);
+    @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "用当前乘客账号提交司机审核")
+    public Result<?> register(@Valid @RequestBody DriverRegisterRequest request, Authentication authentication) {
+        driverService.register((Long) authentication.getPrincipal(), request);
         return Result.ok("提交成功，等待审核");
     }
 

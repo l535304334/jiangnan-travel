@@ -30,6 +30,9 @@ public class Order extends BaseEntity {
     private BigDecimal surgeFactor;
     private BigDecimal couponDiscount;
     private BigDecimal finalPrice;
+    private String idempotentKey;
+    private BigDecimal quoteTimeFee;
+    private BigDecimal quoteVipDiscount;
     private BigDecimal tollFee;
     private Integer status;
     private String cancelReason;

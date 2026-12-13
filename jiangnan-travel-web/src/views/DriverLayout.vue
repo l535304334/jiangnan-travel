@@ -48,20 +48,20 @@
 </template>
 
 <script setup>
+import { ElDropdown, ElDropdownItem, ElDropdownMenu, ElIcon, ElSwitch } from 'element-plus'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { driverApi } from '@/api/driver'
-import { useUserStore } from '@/stores/user'
+import { logoutSession } from '@/api/request'
 import { HomeFilled, Money, UserFilled } from '@element-plus/icons-vue'
 import CdnAvatar from '@/components/CdnAvatar.vue'
 
 const router = useRouter()
-const userStore = useUserStore()
 const isOnline = ref(1)
 
 const tabs = [
   { path: '/driver/home', label: '首页', icon: HomeFilled },
-  { path: '/driver/earnings', label: '收入', icon: Money },
+  { path: '/driver/earnings', label: '行程统计', icon: Money },
   { path: '/driver/profile', label: '我的', icon: UserFilled }
 ]
 
@@ -71,8 +71,12 @@ const handleStatusChange = async (val) => {
   } catch {}
 }
 
-const handleHeaderCommand = (command) => {
-  userStore.logout()
+const handleHeaderCommand = async () => {
+  try {
+    if (!await logoutSession('driver')) return
+  } catch {
+    return
+  }
   router.push('/driver/login')
 }
 </script>

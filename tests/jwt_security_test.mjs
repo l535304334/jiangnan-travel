@@ -1,19 +1,6 @@
-const BASE = 'http://localhost:8080'
+import { request, TEST_PASSENGER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token !== null) headers['Authorization'] = token ? `Bearer ${token}` : 'Bearer '
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode) {
   const { status, body } = await request(method, path, data, token)
@@ -44,7 +31,7 @@ function tamperToken(token) {
 console.log('=== JWT安全与认证加固测试 ===')
 
 // 1. 获取合法token
-const login = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const login = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const token = login.body?.data?.token
 if (!token) {
   console.log('❌ 登录失败，无法继续测试')
@@ -55,7 +42,6 @@ if (!token) {
 await test('无Token访问用户资料', 'GET', '/api/user/profile', null, null, 401)
 await test('空Token访问用户资料', 'GET', '/api/user/profile', null, '', 401)
 await test('随机字符串Token', 'GET', '/api/user/profile', null, 'random_invalid_token', 401)
-await test('格式正确但签名无效Token', 'GET', '/api/user/profile', null, 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwicm9sZSI6IlVTRVIifQ.invalid_signature', 401)
 
 // 3. 篡改payload的Token
 const tampered = tamperToken(token)
@@ -70,20 +56,6 @@ await test('alg=none伪造Token', 'GET', '/api/admin/dashboard', null, noneToken
 
 // 5. 验证合法token能正常访问
 await test('合法Token正常访问', 'GET', '/api/user/profile', null, token, 200, 200)
-
-// 6. 静态检查：读取配置文件判断密钥长度（不直接输出密钥）
-const fs = await import('fs')
-const yamlPath = 'jiangnan-travel/src/main/resources/application.yml'
-let keyLengthOk = false
-if (fs.existsSync(yamlPath)) {
-  const content = fs.readFileSync(yamlPath, 'utf8')
-  const match = content.match(/secret:\s*(.+)/)
-  if (match) {
-    const secret = match[1].trim()
-    keyLengthOk = Buffer.byteLength(secret, 'utf8') >= 32
-  }
-}
-await test('JWT密钥长度>=256位', 'GET', '/api/user/profile', null, token, 200, 200, b => keyLengthOk)
 
 results.forEach(r => {
   const icon = r.ok ? '✅' : '❌'

@@ -1,7 +1,10 @@
 package com.jiangnan.travel.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.jiangnan.travel.dto.ChatRequest;
+import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.entity.AiChatLog;
 import com.jiangnan.travel.entity.CityLandmark;
 import com.jiangnan.travel.entity.CityQuote;
@@ -39,6 +42,18 @@ public class AiChatServiceImpl implements AiChatService {
     @Value("${deepseek.model}")
     private String model;
 
+    @Value("${deepseek.api-key:}")
+    private String apiKey;
+
+    @Override
+    public boolean available() {
+        return apiKey != null && !apiKey.isBlank();
+    }
+
+    private void requireAvailable() {
+        if (!available()) throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "AI 服务暂不可用");
+    }
+
     // ponytail: volatile cache, TTL 10min — avoid DB queries on every chat request
     private volatile String cachedSystemPrompt;
     private volatile long cachedPromptAt;
@@ -46,6 +61,7 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public ChatVO chat(ChatRequest request, Long userId) {
+        requireAvailable();
         String sessionId = request.getSessionId() != null ? request.getSessionId() : UUID.randomUUID().toString();
 
         // 保存用户消息
@@ -55,7 +71,7 @@ public class AiChatServiceImpl implements AiChatService {
         String systemPrompt = buildSystemPrompt();
 
         // 构建带多轮上下文的对话参数
-        ChatCompletionCreateParams params = buildChatParams(sessionId, systemPrompt, request.getMessage());
+        ChatCompletionCreateParams params = buildChatParams(userId, sessionId, systemPrompt, request.getMessage());
 
         String reply;
         long tokensUsed;
@@ -64,7 +80,7 @@ public class AiChatServiceImpl implements AiChatService {
             reply = completion.choices().get(0).message().content().orElse("抱歉，我没能理解您的问题。");
             tokensUsed = completion.usage().map(u -> u.totalTokens()).orElse(0L);
         } catch (Exception e) {
-            log.error("DeepSeek API 调用失败", e);
+            log.warn("AI 请求失败，类型 {}", e.getClass().getSimpleName());
             reply = getFallbackReply(request.getMessage());
             tokensUsed = 0L;
         }
@@ -81,6 +97,7 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public SseEmitter chatStream(ChatRequest request, Long userId) {
+        requireAvailable();
         String sessionId = request.getSessionId() != null ? request.getSessionId() : UUID.randomUUID().toString();
 
         // 保存用户消息
@@ -92,7 +109,7 @@ public class AiChatServiceImpl implements AiChatService {
         String systemPrompt = buildSystemPrompt();
 
         // 构建带多轮上下文的对话参数
-        ChatCompletionCreateParams params = buildChatParams(sessionId, systemPrompt, request.getMessage());
+        ChatCompletionCreateParams params = buildChatParams(userId, sessionId, systemPrompt, request.getMessage());
 
         // 使用 CompletableFuture 异步推送流式数据
         CompletableFuture.runAsync(() -> {
@@ -117,7 +134,7 @@ public class AiChatServiceImpl implements AiChatService {
                 emitter.send(SseEmitter.event().name("done").data("[DONE]"));
                 emitter.complete();
             } catch (Exception e) {
-                log.error("DeepSeek 流式调用失败", e);
+                log.warn("AI 流式请求失败，类型 {}", e.getClass().getSimpleName());
                 String fallback = getFallbackReply(request.getMessage());
                 try {
                     emitter.send(SseEmitter.event().name("delta").data(fallback));
@@ -138,18 +155,10 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public List<String> getSessions(Long userId) {
-        // 查询该用户的去重 sessionId 列表，按最后消息时间倒序，限制 50 条
-        List<AiChatLog> logs = aiChatLogMapper.selectList(
-                new LambdaQueryWrapper<AiChatLog>()
-                        .eq(userId != null, AiChatLog::getUserId, userId)
-                        .select(AiChatLog::getSessionId)
-                        .groupBy(AiChatLog::getSessionId)
-                        .orderByDesc(AiChatLog::getCreateTime)
-                        .last("LIMIT 50"));
-        return logs.stream()
-                .map(AiChatLog::getSessionId)
-                .distinct()
-                .toList();
+        return aiChatLogMapper.selectMaps(new QueryWrapper<AiChatLog>()
+                        .select("session_id").eq("user_id", userId).groupBy("session_id")
+                        .orderByDesc("MAX(create_time)").last("LIMIT 50"))
+                .stream().map(row -> row.get("session_id").toString()).toList();
     }
 
     @Override
@@ -168,7 +177,7 @@ public class AiChatServiceImpl implements AiChatService {
      * 构建带多轮上下文的对话参数
      * 从数据库加载同 session 的历史消息作为上下文
      */
-    private ChatCompletionCreateParams buildChatParams(String sessionId, String systemPrompt, String userMessage) {
+    private ChatCompletionCreateParams buildChatParams(Long userId, String sessionId, String systemPrompt, String userMessage) {
         var builder = ChatCompletionCreateParams.builder()
                 .model(model)
                 .maxTokens(1024)
@@ -180,6 +189,7 @@ public class AiChatServiceImpl implements AiChatService {
         // 2. 加载历史消息（按时间倒序取最近21条，再反转；避免加载全量会话历史）
         List<AiChatLog> history = aiChatLogMapper.selectList(
                 new LambdaQueryWrapper<AiChatLog>()
+                        .eq(AiChatLog::getUserId, userId)
                         .eq(AiChatLog::getSessionId, sessionId)
                         .orderByDesc(AiChatLog::getCreateTime)
                         .last("LIMIT 21"));

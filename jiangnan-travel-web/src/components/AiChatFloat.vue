@@ -55,6 +55,7 @@
 </template>
 
 <script setup>
+import { ElBadge, ElButton, ElIcon, ElInput } from 'element-plus'
 import { ref, nextTick, watch, computed } from 'vue'
 import { Close, Promotion, ChatDotRound, List } from '@element-plus/icons-vue'
 import { aiApi } from '@/api/ai'

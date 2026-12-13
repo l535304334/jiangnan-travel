@@ -34,7 +34,6 @@ public class CampaignController {
     @Operation(summary = "领券", description = "领取活动的所有关联优惠券")
     public Result<?> claim(@PathVariable Long id, Authentication authentication) {
         Long userId = (Long) authentication.getPrincipal();
-        campaignService.claimCoupons(userId, id);
-        return Result.ok("领取成功");
+        return Result.ok(campaignService.claimCoupons(userId, id));
     }
 }

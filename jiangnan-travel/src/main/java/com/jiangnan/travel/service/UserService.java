@@ -15,6 +15,8 @@ public interface UserService {
 
     LoginVO register(RegisterRequest request);
 
+    boolean smsAvailable();
+
     void sendCode(String phone);
 
     User getProfile(Long userId);

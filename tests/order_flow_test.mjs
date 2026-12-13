@@ -1,19 +1,6 @@
-const BASE = 'http://localhost:8080'
+import { request, TEST_PASSENGER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
   const { status, body } = await request(method, path, data, token)
@@ -28,28 +15,20 @@ async function test(name, method, path, data, token, expectStatus, expectCode, c
   ok ? pass++ : fail++
 }
 
-function assert(cond, msg) {
-  if (!cond) throw new Error(msg)
-}
-
 console.log('=== 下单流程测试 ===')
 
 // 1. 登录获取 token
-const login = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const phone = process.env.JIANGNAN_TEST_ORDER_PASSENGER || TEST_PASSENGER
+const login = await request('POST', '/api/user/login-password', { phone, password: TEST_PASSWORD })
 const userToken = login.body.data.token
-const userId = login.body.data.userId
-
-// 2. 获取可用车型和优惠券
-const carTypesRes = await request('GET', '/api/admin/car-types', null, userToken)
-const carTypes = carTypesRes.body?.data?.records || carTypesRes.body?.data || []
-const firstCarType = Array.isArray(carTypes) && carTypes.length > 0 ? carTypes[0] : null
 
 const couponsRes = await request('GET', '/api/coupon/my', null, userToken)
 const myCoupons = couponsRes.body?.data || []
 // 选择一张未使用且可匹配的优惠券
 const firstCoupon = Array.isArray(myCoupons)
-  ? myCoupons.find(c => c.status === 0)
+  ? myCoupons.find(c => c.available && c.discount > 0)
   : null
+if (!firstCoupon) throw new Error('下单验收需要一张有效的未使用优惠券')
 
 const sampleOrder = {
   startAddress: '江南大学东门',
@@ -60,7 +39,7 @@ const sampleOrder = {
   endLng: 121.4937,
   distance: 5000,
   duration: 600,
-  carTypeId: firstCarType?.id || 1
+  carTypeId: 1
 }
 
 // 3. 预估价格（不带优惠券）
@@ -121,13 +100,13 @@ await test('创建订单-无效车型', 'POST', '/api/order/create', {
   ...sampleOrder,
   carTypeId: 99999,
   idempotentKey: `test-invalid-car-${Date.now()}`
-}, userToken, 200, 2005)
+}, userToken, 400, 2005)
 
 // 8. 创建订单（缺少必填参数）
 await test('创建订单-缺少起点地址', 'POST', '/api/order/create', {
   ...sampleOrder,
   startAddress: undefined
-}, userToken, 200, 400)
+}, userToken, 400, 400)
 
 // 9. 订单列表能查到刚创建的订单
 if (createdOrderId) {

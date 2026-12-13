@@ -71,7 +71,12 @@ public class BusLineVO {
         @Schema(description = "余票", example = "32")
         private Integer remaining;
 
+        private Long reservationId;
+
         @Schema(description = "状态", example = "1")
         private Integer status;
     }
+
+    public record ReservationVO(Long reservationId, Long scheduleId, String lineName,
+                                String departTime, String arriveTime, Integer status) {}
 }

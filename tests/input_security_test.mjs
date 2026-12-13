@@ -1,19 +1,6 @@
-const BASE = 'http://localhost:8080'
+import { request, TEST_PASSENGER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
   const { status, body } = await request(method, path, data, token)
@@ -34,15 +21,15 @@ const unionPayload = "' UNION SELECT * FROM t_user -- "
 
 console.log('=== 输入安全扫描（SQL/XSS）测试 ===')
 
-const userLogin = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const userLogin = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const userToken = userLogin.body?.data?.token
 
 // 1. 登录SQL注入尝试
 await test('登录-phone单引号注入', 'POST', '/api/user/login-password', { phone: "139' OR '1'='1", password: '123456' }, null, 200, 400)
-await test('登录-password单引号注入', 'POST', '/api/user/login-password', { phone: '13900001111', password: "' OR '1'='1" }, null, 200, 401)
+await test('登录-password单引号注入', 'POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: "' OR '1'='1" }, null, 200, 401)
 
 // 2. 注册XSS/特殊字符
-await test('注册-phone含XSS', 'POST', '/api/user/register', { phone: '13900009999', code: '123456', password: '123456', nickname: xssPayload }, null, 200, undefined, b => b.code !== 500)
+await test('注册-phone含XSS', 'POST', '/api/user/register', { phone: '13' + '0'.repeat(9), code: '123456', password: '123456', nickname: xssPayload }, null, 200, undefined, b => b.code !== 500)
 
 // 3. 订单地址XSS
 const orderRes = await request('POST', '/api/order/create', {

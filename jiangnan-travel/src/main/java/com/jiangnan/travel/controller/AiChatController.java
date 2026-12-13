@@ -15,10 +15,17 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/ai")
 @RequiredArgsConstructor
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('USER')")
 @Tag(name = "AI客服", description = "AI智能客服对话")
 public class AiChatController {
 
     private final AiChatService aiChatService;
+
+    @GetMapping("/status")
+    @Operation(summary = "查询 AI 助手是否可用")
+    public Result<?> status() {
+        return Result.ok(java.util.Map.of("available", aiChatService.available()));
+    }
 
     @PostMapping("/chat")
     @Operation(summary = "AI对话", description = "与AI客服进行对话")

@@ -1,69 +1,59 @@
-# ======= Java / Maven =======
+# 构建与开发工具
 target/
 *.class
 *.jar
 *.war
 !.mvn/wrapper/maven-wrapper.jar
-
-# ======= IDE =======
+node_modules/
+dist/
+*.log
 .idea/
 *.iml
 .vscode/
 .settings/
 .classpath
 .project
-
-# ======= Node / Vue =======
-node_modules/
-dist/
-*.log
-npm-debug.log*
-pnpm-debug.log*
-
-# ======= OS =======
 .DS_Store
 Thumbs.db
 desktop.ini
+__pycache__/
+/deploy/.build-*/
+/deploy/.previous-*/
+/e2e/report/
+/e2e/test-results/
+/tests/test-report-*.json
 
-# ======= Secrets =======
+# 凭据与本地配置
 *.pem
 *.key
-
-# 环境配置文件（含真实密钥）
 .env
 .env.*
 !.env.example
 application-local.yml
 application-dev.yml
+*.sql.gz
+*.dump
 
-# ======= Python =======
-__pycache__/
-
-# ======= Git =======
-.gitignore
-# CHANGELOG 由 post-commit hook 自动生成，不纳入版本追踪
-CHANGELOG.md
-
-# ======= Test artifacts =======
-tests/test-report-*.json
-
-# ======= MS Office temp =======
+# 私人材料和工作记录
 ~$*
-
-# ======= 个人隐私 =======
-# 实习日志、实习材料、含个人身份信息的文件仅入本地仓库，禁止推送到远程
-实习日志/
-实习材料/
-实习内容.txt
-实习总结.txt
-
-# ======= AI 工具产物（本地状态，不提交） =======
+*.doc
+*.docx
+*.zip
+/实习*/
+/实习*.txt
+/项目开发总结报告.md
+/docs/PRODUCT_DESIGN.md
+/docs/TASK_ROADMAP.md
+/docs/ai-development-log.md
+/docs/*_v1.5.md
+CHANGELOG.md
+.workbuddy/
+AGENTS.md
+ai-workspace.yaml
+.claude/
 .ai-backups/
 .ai-workspace-state.json
-.workbuddy/
 .trae/
 .agents/
-jiangnan-travel-web/.agents/
-.claude/launch.json
 .codex/
-.claude/settings.local.json*
+skills-lock.json

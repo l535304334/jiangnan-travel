@@ -46,12 +46,13 @@
 </template>
 
 <script setup>
+import { validSession } from '@/stores/session'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { Share, PhoneFilled } from '@element-plus/icons-vue'
 import { orderApi } from '@/api/order'
 import { aiApi } from '@/api/ai'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElMessage, ElStep, ElSteps, ElTag } from 'element-plus'
 import AmapView from '@/components/AmapView.vue'
 import CdnAvatar from '@/components/CdnAvatar.vue'
 
@@ -89,8 +90,8 @@ const mapMarkers = computed(() => {
 const statusStepMap = { '待接单':0, '已接单':0, '已到达':1, '行程中':2, '已完成':3, '已取消':0 }
 
 function connectWebSocket(orderId) {
-  const token = localStorage.getItem('token')
-  if (!token) return
+  const hasSession = validSession('user')
+  if (!hasSession) return
   // 鉴权走 Cookie（见后端 JwtCookieConfigurator），token 不入 URL 以免进代理日志
   const wsUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws/order/${orderId}`
   try {

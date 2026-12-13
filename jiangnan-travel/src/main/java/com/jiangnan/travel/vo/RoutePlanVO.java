@@ -13,5 +13,6 @@ public class RoutePlanVO {
     private Integer tolls;               // 收费站数量
     private List<RouteStepVO> steps;     // 分段指引
     private List<CoordVO> path;          // 路线坐标点（用于地图绘制）
+    private boolean approximate;
     private String strategy;             // 规划策略
 }

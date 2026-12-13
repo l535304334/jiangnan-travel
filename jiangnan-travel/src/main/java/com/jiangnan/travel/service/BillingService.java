@@ -10,7 +10,7 @@ public interface BillingService {
 
     /**
      * 根据订单生成账单。
-     * ponytail: distance × unitPrice + peakSurcharge - couponDiscount + tollFee
+     * 新订单使用下单时保存的报价明细。
      */
     Bill generateBill(Order order);
 

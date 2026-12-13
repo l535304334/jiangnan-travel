@@ -25,7 +25,7 @@
       </el-col>
       <el-col :span="12">
         <el-card class="chart-card" shadow="never">
-          <div class="card-header">💰 近7日收入趋势</div>
+          <div class="card-header">近7日已完成订单参考费用</div>
           <div ref="revenueChartRef" class="chart-container"></div>
         </el-card>
       </el-col>
@@ -35,14 +35,14 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, nextTick } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElCard, ElCol, ElIcon, ElMessage, ElRow } from 'element-plus'
 import { User, Van, Tickets, Warning } from '@element-plus/icons-vue'
 import { adminApi } from '@/api/admin'
 
 let echarts = null
 async function loadEcharts() {
   if (!echarts) {
-    echarts = await import('echarts')
+    echarts = await import('@/charts/dashboard')
   }
   return echarts
 }
@@ -80,6 +80,7 @@ async function renderCharts(data) {
   if (orderChartRef.value) {
     if (!orderChart) orderChart = echartsLib.init(orderChartRef.value)
     orderChart.setOption({
+      aria: { enabled: true },
       tooltip: { trigger: 'axis' },
       grid: { left: 50, right: 20, top: 20, bottom: 30 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11 } },
@@ -96,10 +97,11 @@ async function renderCharts(data) {
     })
   }
 
-  // 收入趋势柱状图
+  // 已完成订单参考费用
   if (revenueChartRef.value) {
     if (!revenueChart) revenueChart = echartsLib.init(revenueChartRef.value)
     revenueChart.setOption({
+      aria: { enabled: true },
       tooltip: { trigger: 'axis', valueFormatter: v => '¥' + v },
       grid: { left: 50, right: 20, top: 20, bottom: 30 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11 } },
@@ -134,7 +136,7 @@ onMounted(async () => {
     chartData.value = res.data || []
     await nextTick()
     await renderCharts(chartData.value)
-  } catch { /* chart data optional */ }
+  } catch { ElMessage.warning('图表暂不可用') }
 
   window.addEventListener('resize', resizeCharts)
 })

@@ -2,6 +2,7 @@ package com.jiangnan.travel.aspect;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiangnan.travel.annotation.LogOperation;
+import com.jiangnan.travel.common.BusinessException;
 import com.jiangnan.travel.entity.OperationLog;
 import com.jiangnan.travel.mapper.OperationLogMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,7 +51,8 @@ public class OperationLogAspect {
             entity.setStatus(1);
         } catch (Throwable e) {
             entity.setStatus(0);
-            entity.setErrorMsg(e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 500)) : null);
+            entity.setErrorMsg(e instanceof BusinessException business ? "BUSINESS_" + business.getCode()
+                    : e.getClass().getSimpleName());
             throw e;
         } finally {
             entity.setDurationMs((int) (System.currentTimeMillis() - start));
@@ -91,14 +93,7 @@ public class OperationLogAspect {
     private String getClientIp() {
         HttpServletRequest request = getRequest();
         if (request == null) return null;
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        return ip != null && ip.contains(",") ? ip.split(",")[0].trim() : ip;
+        return request.getRemoteAddr();
     }
 
     // ponytail: parameter-level sanitization; full DTO field walker if false-positives become a problem

@@ -1,10 +1,14 @@
 package com.jiangnan.travel.controller;
 
 import com.jiangnan.travel.common.Result;
+import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.service.AnomalyDetectionService;
 import com.jiangnan.travel.service.ConcurrentDispatchService;
 import com.jiangnan.travel.service.DispatchMetricsService;
 import com.jiangnan.travel.service.DriverAssignmentService;
+import com.jiangnan.travel.service.DriverService;
+import com.jiangnan.travel.service.OrderService;
 import com.jiangnan.travel.service.BillingService;
 import com.jiangnan.travel.service.SystemHealthService;
 import com.jiangnan.travel.service.impl.DynamicScoringEngine;
@@ -12,6 +16,8 @@ import com.jiangnan.travel.vo.OrderVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -27,12 +33,14 @@ import java.util.Map;
 public class AssignmentController {
 
     private final DriverAssignmentService assignmentService;
+    private final DriverService driverService;
     private final ConcurrentDispatchService dispatchService;
     private final DispatchMetricsService metricsService;
     private final DynamicScoringEngine dynamicScoringEngine;
     private final AnomalyDetectionService anomalyService;
     private final SystemHealthService healthService;
     private final BillingService billingService;
+    private final OrderService orderService;
 
     @Operation(summary = "为订单派单")
     @PostMapping("/order/{orderId}/assign")
@@ -43,21 +51,30 @@ public class AssignmentController {
     @Operation(summary = "司机接受派单")
     @PostMapping("/order/{orderId}/accept-assignment")
     public Result<OrderVO> acceptAssignment(@PathVariable Long orderId,
-                                            @RequestParam Long driverId) {
+                                            Authentication authentication) {
+        Long driverId = driverService.getDriverIdByUserId((Long) authentication.getPrincipal());
         return Result.ok(assignmentService.acceptAssignment(orderId, driverId));
     }
 
     @Operation(summary = "司机拒绝派单（自动重派）")
     @PostMapping("/order/{orderId}/reject-assignment")
     public Result<OrderVO> rejectAssignment(@PathVariable Long orderId,
-                                            @RequestParam Long driverId,
-                                            @RequestParam(required = false) String reason) {
+                                            @RequestParam(required = false) String reason,
+                                            Authentication authentication) {
+        Long driverId = driverService.getDriverIdByUserId((Long) authentication.getPrincipal());
         return Result.ok(assignmentService.rejectAssignment(orderId, driverId, reason));
     }
 
     @Operation(summary = "查询订单账单")
     @GetMapping("/order/{orderId}/bill")
-    public Result<?> getBill(@PathVariable Long orderId) {
+    @PreAuthorize("hasAnyRole('USER','DRIVER','ADMIN')")
+    public Result<?> getBill(@PathVariable Long orderId, Authentication authentication) {
+        Long actorId = (Long) authentication.getPrincipal();
+        if (authentication.getAuthorities().stream().anyMatch(role -> "ROLE_DRIVER".equals(role.getAuthority()))) {
+            orderService.getDriverOrder(orderId, driverService.getDriverIdByUserId(actorId));
+        } else if (authentication.getAuthorities().stream().anyMatch(role -> "ROLE_USER".equals(role.getAuthority()))) {
+            orderService.getById(orderId, actorId);
+        }
         return Result.ok(billingService.getByOrderId(orderId));
     }
 
@@ -80,13 +97,18 @@ public class AssignmentController {
     @PostMapping("/driver/{driverId}/heartbeat")
     public Result<String> heartbeat(@PathVariable Long driverId,
                                      @RequestParam BigDecimal lat,
-                                     @RequestParam BigDecimal lng) {
+                                     @RequestParam BigDecimal lng,
+                                     Authentication authentication) {
+        if (!driverId.equals(driverService.getDriverIdByUserId((Long) authentication.getPrincipal()))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
         dispatchService.heartbeat(driverId, lat, lng);
         return Result.ok("ok");
     }
 
     @Operation(summary = "释放司机锁（v1.2）")
     @PostMapping("/driver/{driverId}/release")
+    @PreAuthorize("hasRole('ADMIN')")
     public Result<String> releaseDriver(@PathVariable Long driverId) {
         dispatchService.releaseDriver(driverId);
         return Result.ok("ok");

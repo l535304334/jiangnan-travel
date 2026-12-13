@@ -1,6 +1,9 @@
 import request from './request'
 
 export const aiApi = {
+  status() {
+    return request.get('/ai/status')
+  },
   chat(message, sessionId) {
     return request.post('/ai/chat', { message, sessionId })
   },
@@ -15,13 +18,12 @@ export const aiApi = {
    */
   chatStream(message, sessionId, onDelta, onDone, onError) {
     const controller = new AbortController()
-    const token = localStorage.getItem('token')
 
     fetch('/api/ai/chat/stream', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+        'X-Jiangnan-Role': 'user'
       },
       body: JSON.stringify({ message, sessionId }),
       signal: controller.signal

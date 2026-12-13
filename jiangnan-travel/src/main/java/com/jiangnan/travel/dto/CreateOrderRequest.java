@@ -3,6 +3,7 @@ package com.jiangnan.travel.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
@@ -46,5 +47,6 @@ public class CreateOrderRequest {
     @Schema(description = "优惠券ID", example = "1")
     private Long couponId;
     @Schema(description = "幂等键", example = "uuid-xxxx")
+    @Pattern(regexp = "[A-Za-z0-9_.:-]{1,80}", message = "幂等键格式不正确")
     private String idempotentKey;
 }

@@ -1,19 +1,6 @@
-const BASE = 'http://localhost:8080'
+import { request, TEST_PASSENGER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
   const { status, body } = await request(method, path, data, token)
@@ -30,7 +17,7 @@ async function test(name, method, path, data, token, expectStatus, expectCode, c
 
 console.log('=== 地址管理模块测试 ===')
 
-const login = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const login = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const token = login.body.data.token
 const userId = login.body.data.userId
 
@@ -63,7 +50,7 @@ if (addressId) {
   })
 
   // 5. 删除不存在的地址
-  await test('删除不存在地址', 'DELETE', `/api/user/address/${addressId}`, {}, token, 200, 404)
+  await test('删除不存在地址', 'DELETE', `/api/user/address/${addressId}`, {}, token, 404, 404)
 }
 
 // 6. 越权：用其他用户 token 删除当前用户地址（需要另一个用户）

@@ -58,7 +58,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElAlert, ElButton, ElEmpty, ElMessage, ElTag } from 'element-plus'
 import { campaignApi } from '@/api/campaign'
 import { getCampaignBannerUrl } from '@/utils/imageCDN'
 
@@ -78,7 +78,7 @@ const isActive = computed(() => {
 })
 
 const bannerBg = computed(() => {
-  const imageUrl = campaign.value?.bannerUrl || getCampaignBannerUrl(campaign.value?.name || '')
+  const imageUrl = campaign.value?.bannerUrl || getCampaignBannerUrl()
   return `url(${imageUrl}) center/cover, var(--gradient-brand-violet)`
 })
 
@@ -115,9 +115,13 @@ async function handleClaim() {
   const id = route.params.id
   claiming.value = true
   try {
-    await campaignApi.claim(id)
-    claimSuccess.value = true
-    ElMessage.success('领取成功')
+    const { data } = await campaignApi.claim(id)
+    claimSuccess.value = data.issued > 0
+    if (claimSuccess.value) {
+      ElMessage.success('已领取 ' + data.issued + ' 张优惠券')
+    } else {
+      ElMessage.info(data.alreadyClaimed ? '已领取过活动优惠券' : '暂无可领取的优惠券')
+    }
     setTimeout(() => { claimSuccess.value = false }, 3000)
   } catch (e) {
     if (e?.message) ElMessage.error(e.message)

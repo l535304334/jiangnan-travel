@@ -1,19 +1,6 @@
-const BASE = 'http://localhost:8080'
+import { request, TEST_PASSENGER, TEST_OTHER_PASSENGER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
   const { status, body } = await request(method, path, data, token)
@@ -31,11 +18,11 @@ async function test(name, method, path, data, token, expectStatus, expectCode, c
 console.log('=== 通知消息模块测试 ===')
 
 // 1. 登录两个用户
-const userA = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const userA = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const tokenA = userA.body?.data?.token
 const userIdA = userA.body?.data?.userId
 
-const userB = await request('POST', '/api/user/login-password', { phone: '13900002222', password: '123456' })
+const userB = await request('POST', '/api/user/login-password', { phone: TEST_OTHER_PASSENGER, password: TEST_PASSWORD })
 const tokenB = userB.body?.data?.token
 const userIdB = userB.body?.data?.userId
 
@@ -63,8 +50,9 @@ const orderId = orderRes.body?.data?.id
 let firstNotificationId = null
 await test('通知列表-用户A', 'GET', '/api/notification/list?pageNum=1&pageSize=10', null, tokenA, 200, 200, b => {
   const records = b.data?.records || []
-  if (records.length > 0) {
-    firstNotificationId = records[0].id
+  const created = records.find(n => n.relatedId === orderId && n.type === 'ORDER_CREATED')
+  if (orderId && created?.isRead === 0) {
+    firstNotificationId = created.id
     return records.every(n => n.userId === userIdA)
   }
   return false
@@ -82,21 +70,17 @@ await test('无Token访问通知列表', 'GET', '/api/notification/list', null, 
 await test('无Token访问未读计数', 'GET', '/api/notification/unread-count', null, null, 401)
 await test('无Token标记已读', 'PUT', `/api/notification/${firstNotificationId}/read`, null, null, 401)
 
+// 先验证其他账号操作不会将这条新通知变为已读。
+await test('跨用户标记已读-用户B访问用户A', 'PUT', `/api/notification/${firstNotificationId}/read`, null, tokenB, 200, 200)
+await test('跨用户标记后仍未读', 'GET', '/api/notification/list?pageNum=1&pageSize=10', null, tokenA, 200, 200, b =>
+  b.data?.records?.find(x => x.id === firstNotificationId)?.isRead === 0)
+
 // 6. 标记单条已读
 await test('标记单条已读-用户A', 'PUT', `/api/notification/${firstNotificationId}/read`, null, tokenA, 200, 200)
 
 // 7. 验证未读计数减少
 await test('未读计数减少', 'GET', '/api/notification/unread-count', null, tokenA, 200, 200, b => {
   return b.data === Math.max(0, unreadBefore - 1)
-})
-
-// 8. 用户B尝试标记用户A的通知（应静默无效或失败）
-await test('跨用户标记已读-用户B访问用户A', 'PUT', `/api/notification/${firstNotificationId}/read`, null, tokenB, 200, 200)
-
-// 9. 验证用户A的通知状态未因跨用户操作改变（仍是已读）
-await test('跨用户标记后状态检查', 'GET', '/api/notification/list?pageNum=1&pageSize=10', null, tokenA, 200, 200, b => {
-  const n = b.data?.records?.find(x => x.id === firstNotificationId)
-  return n && n.isRead === 1
 })
 
 // 10. 标记全部已读
@@ -108,13 +92,6 @@ await test('通知列表-用户B隔离', 'GET', '/api/notification/list?pageNum=
   const records = b.data?.records || []
   return records.every(n => n.userId === userIdB)
 })
-
-// 12. 删除测试产生的通知（软清理）
-if (firstNotificationId) {
-  try {
-    await request('DELETE', `/api/admin/notification/${firstNotificationId}`, null, null)
-  } catch { /* 通知没有管理删除接口，忽略 */ }
-}
 
 results.forEach(r => {
   const icon = r.ok ? '✅' : '❌'

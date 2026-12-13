@@ -24,6 +24,14 @@ class DriverServiceTest {
     @Autowired
     private DriverService driverService;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.jiangnan.travel.service.SmsGateway smsGateway;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureSmsFixture() {
+        org.mockito.Mockito.when(smsGateway.available()).thenReturn(true);
+    }
+
     @Autowired
     private UserService userService;
 
@@ -61,21 +69,13 @@ class DriverServiceTest {
     void testRegisterDriver() {
         assertNotNull(userId);
 
-        // register 已消耗验证码，需重新发送
-        redisTemplate.delete(SMS_PREFIX + "rate:" + TEST_PHONE);
-        userService.sendCode(TEST_PHONE);
-        String code = redisTemplate.opsForValue().get(SMS_PREFIX + TEST_PHONE);
-        assertNotNull(code, "验证码不应为空");
-
         DriverRegisterRequest req = new DriverRegisterRequest();
-        req.setPhone(TEST_PHONE);
-        req.setCode(code);
-        req.setRealName("张三");
-        req.setIdCard("360101199001011234");
-        req.setDriverLicense("360101199001011234");
-        req.setCarPlate("赣A·88888");
+        req.setRealName("测试司机");
+        req.setIdCard("test-id");
+        req.setDriverLicense("test-license");
+        req.setCarPlate("TEST-001");
 
-        driverService.register(req);
+        driverService.register(userId, req);
 
         driverId = driverService.getDriverIdByUserId(userId);
         assertNotNull(driverId, "司机ID不应为空");
@@ -86,7 +86,7 @@ class DriverServiceTest {
     @DisplayName("司机未审核时登录应抛出异常")
     void testLoginBeforeVerify() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> driverService.login(TEST_PHONE),
+                () -> driverService.login(TEST_PHONE, "123456"),
                 "未审核司机登录应抛出异常");
         assertEquals(3002, ex.getCode(), "错误码应为3002(司机未通过审核)");
     }
@@ -106,10 +106,13 @@ class DriverServiceTest {
     @Order(5)
     @DisplayName("司机登录")
     void testLogin() {
-        LoginVO result = driverService.login(TEST_PHONE);
+        BusinessException wrongPassword = assertThrows(BusinessException.class,
+                () -> driverService.login(TEST_PHONE, "wrong-test-password"));
+        assertEquals(401, wrongPassword.getCode());
+        LoginVO result = driverService.login(TEST_PHONE, "123456");
         assertNotNull(result.getToken(), "登录应返回Token");
         assertEquals(TEST_PHONE, result.getPhone());
-        assertEquals("张三", result.getNickname());
+        assertEquals("测试司机", result.getNickname());
     }
 
     @Test
@@ -120,8 +123,8 @@ class DriverServiceTest {
         DriverVO vo = driverService.getProfile(driverId);
         assertNotNull(vo, "司机信息不应为空");
         assertEquals(driverId, vo.getId());
-        assertEquals("张三", vo.getRealName());
-        assertEquals("赣A·88888", vo.getCarPlate());
+        assertEquals("测试司机", vo.getRealName());
+        assertEquals("TEST-001", vo.getCarPlate());
         assertNotNull(vo.getStatusText(), "状态文本不应为空");
     }
 
@@ -170,19 +173,14 @@ class DriverServiceTest {
     @Order(10)
     @DisplayName("重复注册司机应抛出异常")
     void testDuplicateRegister() {
-        String code = redisTemplate.opsForValue().get(SMS_PREFIX + TEST_PHONE);
-        assertNotNull(code);
-
         DriverRegisterRequest req = new DriverRegisterRequest();
-        req.setPhone(TEST_PHONE);
-        req.setCode(code);
-        req.setRealName("李四");
-        req.setIdCard("360101199001011235");
-        req.setDriverLicense("360101199001011235");
-        req.setCarPlate("赣B·66666");
+        req.setRealName("测试司机");
+        req.setIdCard("test-id");
+        req.setDriverLicense("test-license");
+        req.setCarPlate("TEST-001");
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> driverService.register(req),
+                () -> driverService.register(userId, req),
                 "重复注册应抛出异常");
         assertEquals(3004, ex.getCode(), "错误码应为3004(已是司机)");
     }

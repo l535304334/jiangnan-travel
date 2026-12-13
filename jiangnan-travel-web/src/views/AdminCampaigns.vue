@@ -51,8 +51,8 @@
                        :on-change="(f) => form.bannerUrl = URL.createObjectURL(f.raw)">
               <el-button>上传</el-button>
             </el-upload>
-            <el-button link type="primary" @click="form.bannerUrl = getCampaignBannerUrl(form.name)">
-              生成默认 Banner
+            <el-button link type="primary" @click="form.bannerUrl = getCampaignBannerUrl()">
+              使用默认封面
             </el-button>
           </div>
           <el-image v-if="form.bannerUrl" :src="form.bannerUrl" class="banner-preview" fit="cover" />
@@ -80,7 +80,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElCard, ElDatePicker, ElDialog, ElForm, ElFormItem, ElImage, ElInput, ElMessage, ElMessageBox, ElPagination, ElRadio, ElRadioGroup, ElTable, ElTableColumn, ElTag, ElUpload } from 'element-plus'
 import { adminApi } from '@/api/admin'
 import { getCampaignBannerUrl } from '@/utils/imageCDN'
 

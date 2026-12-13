@@ -14,8 +14,14 @@ export const busApi = {
     return request.get(`/bus-line/${id}`)
   },
 
-  /** 购票 */
-  purchase(scheduleId) {
-    return request.post('/bus-line/purchase', { scheduleId })
+  plan(query) {
+    return request.post('/bus-line/plan', query)
+  },
+
+  reservations() {
+    return request.get('/bus-line/reservations')
+  },
+  reserve(scheduleId) {
+    return request.post('/bus-line/reserve', { scheduleId })
   }
 }

@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiangnan.travel.common.BusinessException;
 import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.entity.Coupon;
-import com.jiangnan.travel.entity.User;
 import com.jiangnan.travel.entity.UserCoupon;
 import com.jiangnan.travel.mapper.CouponMapper;
 import com.jiangnan.travel.mapper.UserCouponMapper;
@@ -20,8 +19,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.List;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -35,7 +32,8 @@ public class CouponServiceImpl implements CouponService {
     @Override
     public List<Coupon> listAvailable() {
         return couponMapper.selectList(
-                new LambdaQueryWrapper<Coupon>().eq(Coupon::getStatus, 1));
+                new LambdaQueryWrapper<Coupon>().eq(Coupon::getStatus, 1)
+                        .and(stock -> stock.isNull(Coupon::getRemainingStock).or().gt(Coupon::getRemainingStock, 0)));
     }
 
     @Override
@@ -56,6 +54,9 @@ public class CouponServiceImpl implements CouponService {
                     .userId(uc.getUserId())
                     .couponId(uc.getCouponId())
                     .status(uc.getStatus())
+                    .available(coupon != null && Integer.valueOf(1).equals(coupon.getStatus())
+                            && Integer.valueOf(0).equals(uc.getStatus())
+                            && uc.getExpireTime() != null && uc.getExpireTime().isAfter(LocalDateTime.now()))
                     .expireTime(uc.getExpireTime())
                     .useOrderId(uc.getUseOrderId())
                     .name(coupon != null ? coupon.getName() : "")
@@ -67,44 +68,60 @@ public class CouponServiceImpl implements CouponService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional
     public void claim(Long userId, Long couponId) {
-        Coupon coupon = couponMapper.selectById(couponId);
-        if (coupon == null || coupon.getStatus() == 0) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
-
-        // 检查是否已领取
-        Long count = userCouponMapper.selectCount(
-                new LambdaQueryWrapper<UserCoupon>()
-                        .eq(UserCoupon::getUserId, userId)
-                        .eq(UserCoupon::getCouponId, couponId));
-        if (count > 0) {
-            throw new BusinessException(ErrorCode.COUPON_ALREADY_CLAIMED);
-        }
-
-        UserCoupon uc = new UserCoupon();
-        uc.setUserId(userId);
-        uc.setCouponId(couponId);
-        uc.setStatus(0);
-        uc.setExpireTime(LocalDateTime.now().plusDays(coupon.getValidDays()));
-        userCouponMapper.insert(uc);
+        lockUser(userId);
+        ErrorCode failure = issueCoupon(userId, couponId);
+        if (failure != null) throw new BusinessException(failure);
     }
 
     @Override
-    public void grantNewUserCoupons(Long userId) {
-        User user = userMapper.selectById(userId);
-        if (user == null) return;
-
-        // 发放新用户专享券（固定 ID=1，避免按名称查询的脆断性）
-        Coupon newUserCoupon = couponMapper.selectById(1L);
-        if (newUserCoupon != null) {
-            UserCoupon uc = new UserCoupon();
-            uc.setUserId(userId);
-            uc.setCouponId(newUserCoupon.getId());
-            uc.setStatus(0);
-            uc.setExpireTime(LocalDateTime.now().plusDays(newUserCoupon.getValidDays()));
-            userCouponMapper.insert(uc);
+    @Transactional
+    public CampaignClaim claimCampaignCoupons(Long userId, List<Long> couponIds) {
+        lockUser(userId);
+        int issued = 0;
+        int already = 0;
+        int unavailable = 0;
+        for (Long couponId : couponIds.stream().distinct().sorted().toList()) {
+            ErrorCode result = issueCoupon(userId, couponId);
+            if (result == null) issued++;
+            else if (result == ErrorCode.COUPON_ALREADY_CLAIMED) already++;
+            else unavailable++;
         }
+        return new CampaignClaim(issued, already, unavailable);
+    }
+
+    @Override
+    @Transactional
+    public void grantNewUserCoupons(Long userId) {
+        lockUser(userId);
+        issueCoupon(userId, 1L);
+    }
+
+    private void lockUser(Long userId) {
+        if (userMapper.selectForUpdate(userId) == null) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+    }
+
+    private ErrorCode issueCoupon(Long userId, Long couponId) {
+        if (userCouponMapper.exists(new LambdaQueryWrapper<UserCoupon>()
+                .eq(UserCoupon::getUserId, userId).eq(UserCoupon::getCouponId, couponId))) {
+            return ErrorCode.COUPON_ALREADY_CLAIMED;
+        }
+        Coupon coupon = couponMapper.selectForUpdate(couponId);
+        if (coupon == null || !Integer.valueOf(1).equals(coupon.getStatus())
+                || coupon.getValidDays() == null || coupon.getValidDays() <= 0) return ErrorCode.NOT_FOUND;
+        Integer stock = coupon.getRemainingStock();
+        if (stock != null) {
+            if (stock == 0) return ErrorCode.COUPON_OUT_OF_STOCK;
+            coupon.setRemainingStock(stock - 1);
+            couponMapper.updateById(coupon);
+        }
+        UserCoupon issued = new UserCoupon();
+        issued.setUserId(userId);
+        issued.setCouponId(couponId);
+        issued.setStatus(0);
+        issued.setExpireTime(LocalDateTime.now().plusDays(coupon.getValidDays()));
+        userCouponMapper.insert(issued);
+        return null;
     }
 }

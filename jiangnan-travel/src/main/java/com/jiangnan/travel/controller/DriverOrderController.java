@@ -28,12 +28,17 @@ public class DriverOrderController {
     private final DriverService driverService;
 
     @GetMapping("/nearby")
-    @PreAuthorize("permitAll()")
     @Operation(summary = "附近订单", description = "获取司机附近的待接订单")
     public Result<?> nearby(@RequestParam BigDecimal lat,
                             @RequestParam BigDecimal lng,
                             @RequestParam(defaultValue = "20") int limit) {
         return Result.ok(orderService.findNearbyOrders(lat, lng, limit));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "查询司机订单详情")
+    public Result<OrderVO> detail(@PathVariable Long id, Authentication authentication) {
+        return Result.ok(orderService.getDriverOrder(id, getDriverIdFromAuth(authentication)));
     }
 
     @PostMapping("/{id}/accept")
@@ -68,15 +73,17 @@ public class DriverOrderController {
 
     @GetMapping("/best/{orderId}")
     @Operation(summary = "最佳司机", description = "为指定订单匹配最佳司机")
-    public Result<?> bestDriver(@PathVariable Long orderId) {
-        return Result.ok(dispatchService.findBestDriver(orderId));
+    public Result<?> bestDriver(@PathVariable Long orderId, Authentication authentication) {
+        orderService.getDriverOrder(orderId, getDriverIdFromAuth(authentication));
+        var driver = dispatchService.findBestDriver(orderId);
+        return Result.ok(driver == null ? null : driverService.getProfile(driver.getId()));
     }
 
     @GetMapping("/pending")
     @Operation(summary = "待接订单列表", description = "获取司机当前的待接订单")
     public Result<List<OrderVO>> pending(Authentication authentication) {
         Long driverId = getDriverIdFromAuth(authentication);
-        return Result.ok(orderService.listByDriver(driverId, null, 1, 20));
+        return Result.ok(orderService.listActiveByDriver(driverId));
     }
 
     @GetMapping("/history")

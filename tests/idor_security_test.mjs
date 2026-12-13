@@ -1,146 +1,63 @@
-const BASE = 'http://localhost:8080'
-let pass = 0, fail = 0
-const results = []
+import assert from 'node:assert/strict'
+import { TEST_DRIVER_PASSWORD } from './test-helper.mjs'
+import { randomUUID } from 'node:crypto'
+import { expectSuccess, getToken, request, test, TEST_OTHER_PASSENGER, TEST_TRIP, TEST_DRIVER } from './test-helper.mjs'
 
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
+console.log('=== 订单、评价、地址与历史发票归属检查 ===')
+
+const tokenA = await getToken()
+const tokenB = await getToken(TEST_OTHER_PASSENGER)
+const driverLogin = await request('POST', '/api/driver/login', { phone: TEST_DRIVER, password: TEST_DRIVER_PASSWORD })
+const driverToken = expectSuccess(driverLogin, '测试司机登录')?.token
+assert.ok(driverToken)
+expectSuccess(await request('PUT', '/api/driver/status', { status: 1 }, driverToken), '司机上线')
+
+const order = expectSuccess(await request('POST', '/api/order/create', {
+  ...TEST_TRIP, idempotentKey: `ownership-${randomUUID()}`
+}, tokenA), '创建归属检查订单')
+assert.ok(order?.id)
+const orderPath = `/api/order/${order.id}`
+const results = [
+  await test('另一乘客无法查看订单', 'GET', orderPath, null, tokenB, 403, 403),
+  await test('另一乘客无法取消订单', 'PUT', `${orderPath}/cancel`, { reason: '归属检查' }, tokenB, 400, 2001)
+]
+
+const driverPath = `/api/driver/order/${order.id}`
+expectSuccess(await request('POST', `${driverPath}/accept`, null, driverToken), '司机接单')
+for (const action of ['arrive', 'start', 'complete']) {
+  expectSuccess(await request('PUT', `${driverPath}/${action}`, null, driverToken), action)
 }
 
-async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
-  const { status, body } = await request(method, path, data, token)
-  let ok = status === expectStatus
-  if (expectCode !== undefined && body) {
-    ok = ok && body.code === expectCode
-  }
-  if (checkFn && body) {
-    ok = ok && checkFn(body)
-  }
-  results.push({ name, status, expected: expectStatus, code: body?.code, ok, data: body?.data })
-  ok ? pass++ : fail++
-}
+const review = { rating: 5, content: '归属检查评价' }
+results.push(await test('另一乘客无法评价已完成订单', 'POST', `${orderPath}/review`, review, tokenB, 400, 2001))
+results.push(await test('订单乘客可评价已完成订单', 'POST', `${orderPath}/review`, review, tokenA, 200, 200))
+results.push(await test('订单已评价后，另一乘客仍无法评价', 'POST', `${orderPath}/review`, review, tokenB, 400, 2001))
 
-async function login(phone, password = '123456') {
-  const res = await request('POST', '/api/user/login-password', { phone, password })
-  return res.body?.data?.token
-}
+const address = expectSuccess(await request('POST', '/api/user/address', {
+  tag: '测试', address: '归属检查地址', lat: TEST_TRIP.startLat, lng: TEST_TRIP.startLng
+}, tokenA), '创建归属检查地址')
+assert.ok(address?.id)
+const addressPath = `/api/user/address/${address.id}`
+const addressBoundary = await test('另一乘客无法删除地址', 'DELETE', addressPath, null, tokenB, 404, 404)
+results.push(addressBoundary)
+if (addressBoundary.ok) expectSuccess(await request('DELETE', addressPath, null, tokenA), '清理本次测试地址')
 
-async function createOrder(token) {
-  return request('POST', '/api/order/create', {
-    startAddress: 'IDOR测试起点',
-    startLat: 31.2304,
-    startLng: 121.4737,
-    endAddress: 'IDOR测试终点',
-    endLat: 31.2504,
-    endLng: 121.4937,
-    distance: 5000,
-    duration: 600,
-    carTypeId: 1,
-    idempotentKey: `idor-${Date.now()}-${Math.random()}`
-  }, token)
-}
-
-async function completeOrder(orderId, driverToken) {
-  await request('POST', `/api/driver/order/${orderId}/accept`, null, driverToken)
-  await request('PUT', `/api/driver/order/${orderId}/arrive`, null, driverToken)
-  await request('PUT', `/api/driver/order/${orderId}/start`, null, driverToken)
-  await request('PUT', `/api/driver/order/${orderId}/complete`, null, driverToken)
-}
-
-console.log('=== 越权访问（IDOR）安全测试 ===')
-
-// 1. 登录三个角色
-const tokenA = await login('13900001111')
-const tokenB = await login('13900002222')
-const driverLogin = await request('POST', '/api/driver/login', { phone: '13810000001' })
-const driverToken = driverLogin.body?.data?.token
-
-if (!tokenA || !tokenB || !driverToken) {
-  console.log('❌ 登录失败，无法继续测试')
-  process.exit(1)
-}
-
-// 确保司机在线
-await request('PUT', '/api/driver/status', { status: 1 }, driverToken)
-
-// 2. 用户A创建订单
-const orderRes = await createOrder(tokenA)
-const orderId = orderRes.body?.data?.id
-if (!orderId) {
-  console.log('❌ 用户A创建订单失败', orderRes.body)
-  process.exit(1)
-}
-
-// 3. B访问A的待支付/待接单订单
-await test('B访问A订单详情-待接单', 'GET', `/api/order/${orderId}`, null, tokenB, 200, 403)
-await test('B取消A订单-待接单', 'PUT', `/api/order/${orderId}/cancel`, { reason: '越权取消' }, tokenB, 200, 2001)
-
-// 4. 完成订单
-await completeOrder(orderId, driverToken)
-
-// 5. B支付A的已完成订单
-await test('B支付A订单-已完成', 'PUT', `/api/order/${orderId}/pay`, null, tokenB, 200, 2001)
-
-// 6. A支付订单
-await request('PUT', `/api/order/${orderId}/pay`, null, tokenA)
-
-// 7. B评价A的已支付订单
-await test('B评价A订单-已支付', 'POST', `/api/order/${orderId}/review`, { rating: 5, content: '越权评价' }, tokenB, 200, 2001)
-
-// 8. A评价订单
-await request('POST', `/api/order/${orderId}/review`, { rating: 5, content: '服务很好' }, tokenA)
-
-// 9. B再次评价A的已评价订单
-await test('B重复评价A订单', 'POST', `/api/order/${orderId}/review`, { rating: 5, content: '再次越权评价' }, tokenB, 200, 2001)
-
-// 10. A添加地址
-const addrRes = await request('POST', '/api/user/address', {
-  tag: '家',
-  address: 'IDOR测试地址',
-  lat: 31.2304,
-  lng: 121.4737
-}, tokenA)
-const addressId = addrRes.body?.data?.id
-
-// 11. B删除A的地址
-await test('B删除A地址', 'DELETE', `/api/user/address/${addressId}`, null, tokenB, 200, 404)
-
-// 12. A申请发票
-const invoiceRes = await request('POST', '/api/invoice/apply', {
-  orderId: orderId,
-  title: 'IDOR测试公司',
-  taxNo: '91330000123456789X'
-}, tokenA)
-const invoiceId = invoiceRes.body?.data?.id
-
-// 13. B查看A发票详情
-if (invoiceId) {
-  await test('B查看A发票详情', 'GET', `/api/invoice/${invoiceId}`, null, tokenB, 200, 404)
-
-  // 14. B取消A发票申请
-  await test('B取消A发票申请', 'PUT', `/api/invoice/${invoiceId}/cancel`, null, tokenB, 200, 404)
+const invoices = expectSuccess(await request('GET', '/api/invoice/list', null, tokenA), '读取历史发票列表')
+assert.ok(Array.isArray(invoices))
+const invoice = invoices.find(item => item.status === 0) || invoices[0]
+if (invoice) {
+  const invoicePath = `/api/invoice/${invoice.id}`
+  const detail = expectSuccess(await request('GET', invoicePath, null, tokenA), '发票所有者读取历史详情')
+  assert.equal(detail?.id, invoice.id)
+  results.push(await test('另一乘客无法查看历史发票', 'GET', invoicePath, null, tokenB, 404, 404))
+  results.push(await test('另一乘客无法取消历史发票', 'PUT', `${invoicePath}/cancel`, null, tokenB, 404, 404))
 } else {
-  console.log('⚠️ 发票申请失败（可能已申请），跳过发票IDOR测试')
+  console.log('跳过历史发票详情和取消的归属检查，当前测试账号没有历史发票记录')
 }
 
-// 15. B访问A通知列表（不应看到A的通知）
-await test('B访问A通知列表隔离', 'GET', '/api/notification/list?pageNum=1&pageSize=10', null, tokenB, 200, 200, b => {
-  const records = b.data?.records || []
-  return records.every(n => n.userId !== 2) // 用户A userId=2
-})
-
-results.forEach(r => {
-  const icon = r.ok ? '✅' : '❌'
-  console.log(`${icon} ${r.name} -> HTTP:${r.status} (expected:${r.expected}) code:${r.code ?? '-'}`)
-})
-
-console.log(`\n总计: ${pass + fail} | 通过: ${pass} | 失败: ${fail}`)
-process.exit(fail > 0 ? 1 : 0)
+for (const result of results) {
+  console.log(`${result.ok ? '✅' : '❌'} ${result.name} → HTTP ${result.status}, code ${result.code ?? '-'}`)
+}
+const failures = results.filter(result => !result.ok).length
+console.log(`\n总计: ${results.length} | 通过: ${results.length - failures} | 失败: ${failures}`)
+process.exitCode = failures > 0 ? 1 : 0

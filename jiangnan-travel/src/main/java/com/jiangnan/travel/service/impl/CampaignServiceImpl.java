@@ -7,11 +7,10 @@ import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.entity.Campaign;
 import com.jiangnan.travel.entity.CampaignCoupon;
 import com.jiangnan.travel.entity.Coupon;
-import com.jiangnan.travel.entity.UserCoupon;
 import com.jiangnan.travel.mapper.CampaignCouponMapper;
 import com.jiangnan.travel.mapper.CampaignMapper;
 import com.jiangnan.travel.mapper.CouponMapper;
-import com.jiangnan.travel.mapper.UserCouponMapper;
+import com.jiangnan.travel.service.CouponService;
 import com.jiangnan.travel.service.CampaignService;
 import com.jiangnan.travel.vo.CampaignDetailVO;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +30,7 @@ public class CampaignServiceImpl implements CampaignService {
     private final CampaignMapper campaignMapper;
     private final CampaignCouponMapper campaignCouponMapper;
     private final CouponMapper couponMapper;
-    private final UserCouponMapper userCouponMapper;
+    private final CouponService couponService;
 
     @Override
     public List<Campaign> listActive() {
@@ -115,8 +114,8 @@ public class CampaignServiceImpl implements CampaignService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void claimCoupons(Long userId, Long campaignId) {
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public CouponService.CampaignClaim claimCoupons(Long userId, Long campaignId) {
         Campaign campaign = campaignMapper.selectById(campaignId);
         if (campaign == null || campaign.getStatus() != 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -130,23 +129,6 @@ public class CampaignServiceImpl implements CampaignService {
                 new LambdaQueryWrapper<CampaignCoupon>()
                         .eq(CampaignCoupon::getCampaignId, campaignId));
 
-        for (CampaignCoupon cc : relations) {
-            // 检查是否已领取
-            Long count = userCouponMapper.selectCount(
-                    new LambdaQueryWrapper<UserCoupon>()
-                            .eq(UserCoupon::getUserId, userId)
-                            .eq(UserCoupon::getCouponId, cc.getCouponId()));
-            if (count > 0) continue;
-
-            Coupon coupon = couponMapper.selectById(cc.getCouponId());
-            if (coupon == null || coupon.getStatus() == 0) continue;
-
-            UserCoupon uc = new UserCoupon();
-            uc.setUserId(userId);
-            uc.setCouponId(cc.getCouponId());
-            uc.setStatus(0);
-            uc.setExpireTime(now.plusDays(coupon.getValidDays() != null ? coupon.getValidDays() : 30));
-            userCouponMapper.insert(uc);
-        }
+        return couponService.claimCampaignCoupons(userId, relations.stream().map(CampaignCoupon::getCouponId).toList());
     }
 }

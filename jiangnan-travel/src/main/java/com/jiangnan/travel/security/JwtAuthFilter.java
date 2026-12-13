@@ -24,24 +24,37 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
     private final TokenBlacklistService blacklistService;
+    private final AccountState accountState;
+    private final BrowserSession browserSession;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        String token = extractToken(request);
-        if (StringUtils.hasText(token) && jwtUtil.validateToken(token) && !blacklistService.isBlacklisted(token)) {
+        if (browserSession.needsOriginCheck(request) && !browserSession.sameOrigin(request)) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
+        String authorization = extractToken(request);
+        String token = authorization != null ? authorization : browserSession.readToken(request);
+        if (StringUtils.hasText(token)) {
             try {
                 Claims claims = jwtUtil.parseToken(token);
                 Long userId = Long.parseLong(claims.getSubject());
                 String role = jwtUtil.getRole(claims);
 
-                SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(userId, null, List.of(authority));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            } catch (Exception e) {
-                log.debug("JWT 解析异常: {}", e.getMessage());
+                if ((authorization != null || browserSession.matchesRoleHeader(request, role))
+                        && !blacklistService.isBlacklisted(claims) && accountState.active(userId, role)) {
+                    SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(userId, null, List.of(authority));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                    request.setAttribute(BrowserSession.TOKEN_ATTRIBUTE, token);
+                }
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
+                log.debug("会话令牌无效或已过期");
+            } catch (org.springframework.dao.DataAccessException e) {
+                log.warn("会话验证失败，类型 {}", e.getClass().getSimpleName());
             }
         }
         filterChain.doFilter(request, response);

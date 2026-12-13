@@ -103,8 +103,8 @@
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
-import { ElMessage } from 'element-plus'
+import { logoutSession } from '@/api/request'
+import { ElDropdown, ElDropdownItem, ElDropdownMenu, ElIcon, ElMessage, ElTag, ElTooltip } from 'element-plus'
 import {
   DataAnalysis, User, List, Document, Warning, Tickets, Trophy, Coin, Van,
   UserFilled, Fold, Expand, ArrowDown, ArrowRight, SwitchButton
@@ -113,7 +113,6 @@ import CdnAvatar from '@/components/CdnAvatar.vue'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
 const collapsed = ref(false)
 
 const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}')
@@ -128,10 +127,14 @@ function isActive(path) {
   return route.path === path || route.path.startsWith(path + '/')
 }
 
-function handleLogout() {
-  userStore.logout()
+async function handleLogout() {
+  try {
+    if (!await logoutSession('admin')) return
+  } catch {
+    return
+  }
   ElMessage.success('已安全退出')
-  router.push('/login')
+  router.push('/admin/login')
 }
 
 function handleHeaderCommand(command) {

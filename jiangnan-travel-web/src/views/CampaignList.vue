@@ -45,7 +45,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCarousel, ElCarouselItem, ElEmpty, ElMessage, ElTag } from 'element-plus'
 import { campaignApi } from '@/api/campaign'
 
 const router = useRouter()

@@ -21,13 +21,6 @@
             <span style="cursor:pointer;margin-left:4px" @click="handleBindPhone">更换</span>
           </el-tag>
         </div>
-        <div class="settings-item">
-          <div class="item-left">
-            <span class="item-label">支付密码</span>
-            <span class="item-desc">设置支付密码保障资金安全</span>
-          </div>
-          <el-button size="small" plain @click="handleSetPaymentPwd">{{ hasPaymentPwd ? '修改' : '设置' }}</el-button>
-        </div>
       </div>
     </div>
 
@@ -83,28 +76,23 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { userApi } from '@/api/user'
 import { Lock, Bell, WarningFilled } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElIcon, ElMessage, ElMessageBox, ElSwitch, ElTag } from 'element-plus'
 
 const userStore = useUserStore()
-const userId = computed(() => userStore.userInfo?.id)
 
 // ---------- localStorage 开关 ----------
 const shareEnabled = ref(false)
 const pushEnabled = ref(true)
 const privacyEnabled = ref(true)
-const hasPaymentPwd = ref(false)
 
 onMounted(() => {
   shareEnabled.value = localStorage.getItem('share_enabled') === 'true'
   pushEnabled.value = localStorage.getItem('push_enabled') !== 'false' // 默认开启
   privacyEnabled.value = localStorage.getItem('privacy_enabled') !== 'false' // 默认开启
-  if (userId.value) {
-    hasPaymentPwd.value = !!localStorage.getItem(`payment_pwd_${userId.value}`)
-  }
 })
 
 // ---------- 1. 修改登录密码 ----------
@@ -147,27 +135,7 @@ const handleBindPhone = async () => {
   }
 }
 
-// ---------- 3. 支付密码 ----------
-const handleSetPaymentPwd = async () => {
-  try {
-    const { value: pwd } = await ElMessageBox.prompt('请设置6位数字支付密码', '设置支付密码', {
-      confirmButtonText: '确认',
-      cancelButtonText: '取消',
-      inputType: 'password',
-      inputPlaceholder: '请输入6位数字',
-      inputValidator: (val) => /^\d{6}$/.test(val) ? true : '请输入6位数字'
-    })
-    if (userId.value) {
-      localStorage.setItem(`payment_pwd_${userId.value}`, pwd)
-      hasPaymentPwd.value = true
-      ElMessage.success('支付密码设置成功')
-    }
-  } catch (e) {
-    // 用户取消
-  }
-}
-
-// ---------- 4. 行程分享 ----------
+// ---------- 3. 行程分享 ----------
 const handleShareChange = (val) => {
   localStorage.setItem('share_enabled', val)
   if (val) {
@@ -177,7 +145,7 @@ const handleShareChange = (val) => {
   }
 }
 
-// ---------- 5. 消息推送 ----------
+// ---------- 4. 消息推送 ----------
 const handlePushChange = (val) => {
   localStorage.setItem('push_enabled', val)
   if (val) {
@@ -187,7 +155,7 @@ const handlePushChange = (val) => {
   }
 }
 
-// ---------- 6. 隐私保护 ----------
+// ---------- 5. 隐私保护 ----------
 const handlePrivacyChange = (val) => {
   localStorage.setItem('privacy_enabled', val)
   if (val) {
@@ -197,7 +165,7 @@ const handlePrivacyChange = (val) => {
   }
 }
 
-// ---------- 7. 一键报警 ----------
+// ---------- 6. 一键报警 ----------
 const handleEmergencyAlert = async () => {
   try {
     await ElMessageBox.confirm(
@@ -215,7 +183,7 @@ const handleEmergencyAlert = async () => {
   }
 }
 
-// ---------- 8. 安全知识 ----------
+// ---------- 7. 安全知识 ----------
 const showSafetyTips = () => {
   ElMessage.alert(
     `1. 上车前核对车牌号与订单一致\n2. 行程中可开启行程分享给亲友\n3. 夜间出行建议结伴\n4. 如遇紧急情况请拨打110或使用一键报警\n5. 请勿向司机透露个人隐私信息`,

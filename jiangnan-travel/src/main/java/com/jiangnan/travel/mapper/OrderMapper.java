@@ -1,5 +1,6 @@
 package com.jiangnan.travel.mapper;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.jiangnan.travel.entity.Order;
 import com.jiangnan.travel.vo.DailyOrderStatVO;
@@ -12,6 +13,13 @@ import java.util.List;
 @Mapper
 @Repository
 public interface OrderMapper extends BaseMapper<Order> {
+
+    /** 调用方必须已开启事务。 */
+    default Order selectForUpdate(Long id) {
+        return selectOne(new LambdaQueryWrapper<Order>()
+                .eq(Order::getId, id)
+                .last("FOR UPDATE"));
+    }
 
     @Select("SELECT DATE(create_time) as date, " +
             "COUNT(*) as orderCount, " +

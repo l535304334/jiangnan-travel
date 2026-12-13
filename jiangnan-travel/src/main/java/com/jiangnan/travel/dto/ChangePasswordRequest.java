@@ -10,11 +10,11 @@ import lombok.Data;
 public class ChangePasswordRequest {
 
     @NotBlank(message = "旧密码不能为空")
-    @Schema(description = "旧密码", example = "old123456")
+    @Schema(description = "旧密码")
     private String oldPassword;
 
     @NotBlank(message = "新密码不能为空")
     @Size(min = 6, max = 20, message = "密码长度为6-20位")
-    @Schema(description = "新密码", example = "new123456")
+    @Schema(description = "新密码")
     private String newPassword;
 }

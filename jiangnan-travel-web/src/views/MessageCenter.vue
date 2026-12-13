@@ -39,8 +39,9 @@
 </template>
 
 <script setup>
+import { validSession } from '@/stores/session'
 import { ref, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElEmpty, ElMessage, ElPagination, ElTimeline, ElTimelineItem } from 'element-plus'
 import { notificationApi } from '@/api/notification'
 import { useRouter } from 'vue-router'
 
@@ -55,10 +56,10 @@ const unreadCount = ref(0)
 // WebSocket 连接
 let ws = null
 const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}')
-const token = localStorage.getItem('token')
+const hasSession = validSession('user')
 
 function connectWebSocket() {
-  if (!token || !userInfo.id) return
+  if (!hasSession || !userInfo.id) return
   // 鉴权走 Cookie（见后端 JwtCookieConfigurator），token 不入 URL 以免进代理日志
   const wsUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws/notification/${userInfo.id}`
   try {

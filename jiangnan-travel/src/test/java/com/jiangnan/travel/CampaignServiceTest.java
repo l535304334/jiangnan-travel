@@ -40,6 +40,14 @@ class CampaignServiceTest {
     @Autowired
     private CouponMapper couponMapper;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.jiangnan.travel.service.SmsGateway smsGateway;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureSmsFixture() {
+        org.mockito.Mockito.when(smsGateway.available()).thenReturn(true);
+    }
+
     @Autowired
     private UserService userService;
 

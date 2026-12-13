@@ -39,7 +39,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { couponApi } from '@/api/coupon'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElEmpty, ElMessage } from 'element-plus'
 
 const activeTab = ref('available')
 const availableCoupons = ref([])

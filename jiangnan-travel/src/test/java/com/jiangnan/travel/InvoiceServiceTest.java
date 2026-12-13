@@ -1,188 +1,105 @@
 package com.jiangnan.travel;
 
-import com.jiangnan.travel.dto.ApplyInvoiceRequest;
-import com.jiangnan.travel.dto.CreateOrderRequest;
-import com.jiangnan.travel.dto.RegisterRequest;
-import com.jiangnan.travel.entity.User;
+import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.common.ErrorCode;
+import com.jiangnan.travel.entity.Invoice;
+import com.jiangnan.travel.entity.Order;
+import com.jiangnan.travel.enums.OrderStatus;
+import com.jiangnan.travel.mapper.InvoiceMapper;
 import com.jiangnan.travel.mapper.OrderMapper;
-import com.jiangnan.travel.mapper.UserMapper;
 import com.jiangnan.travel.service.InvoiceService;
-import com.jiangnan.travel.service.OrderService;
-import com.jiangnan.travel.service.PaymentService;
-import com.jiangnan.travel.service.UserService;
 import com.jiangnan.travel.vo.InvoiceVO;
-import com.jiangnan.travel.vo.LoginVO;
-import com.jiangnan.travel.vo.OrderVO;
-import com.jiangnan.travel.vo.PaymentVO;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.List;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@SpringBootTest(properties = {"jiangnan.websocket.enabled=false", "payment.mock.success-rate=100"})
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@SpringBootTest(properties = "jiangnan.websocket.enabled=false")
+@Transactional
 class InvoiceServiceTest {
+
+    private static final long HISTORICAL_USER_ID = Long.MAX_VALUE - 1;
+    private static final BigDecimal INVOICE_AMOUNT = new BigDecimal("36.00");
 
     @Autowired
     private InvoiceService invoiceService;
 
     @Autowired
-    private PaymentService paymentService;
-
-    @Autowired
-    private OrderService orderService;
-
-    @Autowired
-    private UserService userService;
+    private InvoiceMapper invoiceMapper;
 
     @Autowired
     private OrderMapper orderMapper;
 
-    @Autowired
-    private UserMapper userMapper;
+    private Order order;
+    private Invoice invoice;
 
-    @Autowired
-    private StringRedisTemplate redisTemplate;
+    @BeforeEach
+    void seedHistoricalInvoice() {
+        order = new Order();
+        order.setOrderNo("TEST-" + UUID.randomUUID().toString().substring(0, 23));
+        order.setUserId(HISTORICAL_USER_ID);
+        order.setStartAddress("测试起点");
+        order.setEndAddress("测试终点");
+        order.setFinalPrice(INVOICE_AMOUNT);
+        order.setStatus(OrderStatus.COMPLETED.getCode());
+        order.setEndTime(LocalDateTime.now().minusDays(1));
+        orderMapper.insert(order);
 
-    private static final String SMS_PREFIX = "sms:code:";
-    private static final String PHONE = String.format("13188%06d", System.currentTimeMillis() % 1_000_000);
-    private static Long userId;
-    private static Long orderId;
-    private static Long invoiceId;
-    private static String testCode;
-
-    private String issueCode(String phone) {
-        redisTemplate.delete(SMS_PREFIX + "rate:" + phone);
-        userService.sendCode(phone);
-        return redisTemplate.opsForValue().get(SMS_PREFIX + phone);
+        invoice = new Invoice();
+        invoice.setUserId(HISTORICAL_USER_ID);
+        invoice.setOrderId(order.getId());
+        invoice.setTitle("历史发票测试单位");
+        invoice.setAmount(INVOICE_AMOUNT);
+        invoice.setStatus(0);
+        invoiceMapper.insert(invoice);
     }
 
     @Test
-    @Order(1)
-    @DisplayName("用户注册")
-    void testRegister() {
-        testCode = issueCode(PHONE);
-        RegisterRequest req = new RegisterRequest();
-        req.setPhone(PHONE);
-        req.setCode(testCode);
-        req.setPassword("123456");
-        req.setNickname("发票测试用户");
-        LoginVO result = userService.register(req);
-        assertNotNull(result.getToken());
-        userId = userMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<User>()
-                        .eq(User::getPhone, PHONE)).getId();
-        assertNotNull(userId);
+    void historicalInvoiceCanBeReadAndListedByItsOwner() {
+        InvoiceVO detail = invoiceService.getById(invoice.getId(), HISTORICAL_USER_ID);
+
+        assertThat(detail.getTitle()).isEqualTo("历史发票测试单位");
+        assertThat(detail.getOrderNo()).isEqualTo(order.getOrderNo());
+        assertThat(detail.getAmount()).isEqualByComparingTo(INVOICE_AMOUNT);
+        assertThat(invoiceService.listByUser(HISTORICAL_USER_ID))
+                .extracting(InvoiceVO::getId).contains(invoice.getId());
     }
 
     @Test
-    @Order(2)
-    @DisplayName("创建已完成订单并支付")
-    void testCreatePaidOrder() {
-        // Create order
-        CreateOrderRequest req = new CreateOrderRequest();
-        req.setStartAddress("江南大学东门");
-        req.setStartLat(new BigDecimal("31.2304"));
-        req.setStartLng(new BigDecimal("121.4737"));
-        req.setEndAddress("无锡火车站");
-        req.setEndLat(new BigDecimal("31.2504"));
-        req.setEndLng(new BigDecimal("121.4637"));
-        req.setDistance(5000);
-        req.setDuration(600);
-        req.setCarTypeId(1L);
-        OrderVO vo = orderService.create(req, userId);
-        orderId = vo.getId();
+    void historicalInvoiceCannotBeReadOrCancelledByAnotherUser() {
+        long anotherUserId = HISTORICAL_USER_ID - 1;
+        BusinessException readFailure = assertThrows(BusinessException.class,
+                () -> invoiceService.getById(invoice.getId(), anotherUserId));
+        BusinessException cancelFailure = assertThrows(BusinessException.class,
+                () -> invoiceService.cancel(invoice.getId(), anotherUserId));
 
-        // Update order to completed (status=4)
-        com.jiangnan.travel.entity.Order orderEntity = orderMapper.selectById(orderId);
-        orderEntity.setStatus(4);
-        orderMapper.updateById(orderEntity);
-
-        // Pay the order
-        PaymentVO pvo = paymentService.pay(orderId, userId, "alipay", null);
-        paymentService.mockCallback(pvo.getPayNo());
+        assertThat(readFailure.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(cancelFailure.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(invoiceMapper.selectById(invoice.getId()).getStatus()).isZero();
     }
 
     @Test
-    @Order(3)
-    @DisplayName("申请发票")
-    void testApplyInvoice() {
-        ApplyInvoiceRequest req = new ApplyInvoiceRequest();
-        req.setOrderId(orderId);
-        req.setTitle("江南大学");
-        req.setTaxNo("91320200123456789X");
-        InvoiceVO vo = invoiceService.apply(req, userId);
-        assertNotNull(vo);
-        assertNotNull(vo.getId());
-        assertEquals(0, vo.getStatus()); // 0=待开具
-        invoiceId = vo.getId();
+    void pendingHistoricalInvoiceCanBeCancelled() {
+        invoiceService.cancel(invoice.getId(), HISTORICAL_USER_ID);
+
+        assertThat(invoiceService.getById(invoice.getId(), HISTORICAL_USER_ID).getStatus()).isEqualTo(2);
     }
 
     @Test
-    @Order(4)
-    @DisplayName("查看发票详情")
-    void testGetInvoice() {
-        InvoiceVO vo = invoiceService.getById(invoiceId, userId);
-        assertNotNull(vo);
-        assertEquals("江南大学", vo.getTitle());
-        assertEquals(orderId, vo.getOrderId());
-    }
+    void pendingHistoricalInvoiceCanStillBeIssued() {
+        InvoiceVO issued = invoiceService.issue(invoice.getId());
 
-    @Test
-    @Order(5)
-    @DisplayName("发票记录列表")
-    void testListInvoices() {
-        List<InvoiceVO> list = invoiceService.listByUser(userId);
-        assertFalse(list.isEmpty());
-        assertTrue(list.stream().anyMatch(i -> i.getId().equals(invoiceId)));
-    }
-
-    @Test
-    @Order(6)
-    @DisplayName("取消发票")
-    void testCancelInvoice() {
-        assertDoesNotThrow(() -> invoiceService.cancel(invoiceId, userId));
-        InvoiceVO vo = invoiceService.getById(invoiceId, userId);
-        assertEquals(2, vo.getStatus()); // 2=已取消
-    }
-
-    @Test
-    @Order(7)
-    @DisplayName("重复申请发票应报错")
-    void testDuplicateApply() {
-        // Create another order for this test
-        CreateOrderRequest req = new CreateOrderRequest();
-        req.setStartAddress("江南大学东门");
-        req.setStartLat(new BigDecimal("31.2304"));
-        req.setStartLng(new BigDecimal("121.4737"));
-        req.setEndAddress("无锡火车站");
-        req.setEndLat(new BigDecimal("31.2504"));
-        req.setEndLng(new BigDecimal("121.4637"));
-        req.setDistance(3000);
-        req.setDuration(300);
-        req.setCarTypeId(1L);
-        OrderVO vo = orderService.create(req, userId);
-        com.jiangnan.travel.entity.Order orderEntity2 = orderMapper.selectById(vo.getId());
-        orderEntity2.setStatus(4);
-        orderMapper.updateById(orderEntity2);
-
-        // Apply for this order
-        ApplyInvoiceRequest applyReq = new ApplyInvoiceRequest();
-        applyReq.setOrderId(vo.getId());
-        applyReq.setTitle("测试公司");
-        invoiceService.apply(applyReq, userId);
-
-        // Duplicate apply
-        assertThrows(Exception.class,
-                () -> invoiceService.apply(applyReq, userId));
+        assertThat(issued.getStatus()).isEqualTo(1);
+        assertThat(issued.getInvoiceNo()).matches("INV\\d{18}");
+        assertThat(invoiceService.getById(invoice.getId(), HISTORICAL_USER_ID).getInvoiceNo())
+                .isEqualTo(issued.getInvoiceNo());
     }
 }

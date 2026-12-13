@@ -3,7 +3,6 @@ package com.jiangnan.travel.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiangnan.travel.common.BusinessException;
 import com.jiangnan.travel.common.ErrorCode;
-import com.jiangnan.travel.dto.ApplyInvoiceRequest;
 import com.jiangnan.travel.entity.Invoice;
 import com.jiangnan.travel.entity.Order;
 import com.jiangnan.travel.mapper.InvoiceMapper;
@@ -30,50 +29,6 @@ public class InvoiceServiceImpl implements InvoiceService {
     private final InvoiceMapper invoiceMapper;
     private final OrderMapper orderMapper;
     private final NotificationService notificationService;
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public InvoiceVO apply(ApplyInvoiceRequest request, Long userId) {
-        // 1. 校验订单
-        Order order = orderMapper.selectById(request.getOrderId());
-        if (order == null || !order.getUserId().equals(userId)) {
-            throw new BusinessException(ErrorCode.ORDER_NOT_FOUND);
-        }
-        if (order.getStatus() != 4) {
-            throw new BusinessException(ErrorCode.ORDER_STATUS_ERROR, "仅已完成订单可申请发票");
-        }
-
-        // 2. 检查是否已申请
-        Invoice existing = invoiceMapper.selectOne(
-                new LambdaQueryWrapper<Invoice>()
-                        .eq(Invoice::getOrderId, request.getOrderId())
-                        .eq(Invoice::getUserId, userId)
-                        .last("LIMIT 1"));
-        if (existing != null) {
-            if (existing.getStatus() == 0) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "该订单已提交发票申请，请勿重复提交");
-            }
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "该订单已开具发票");
-        }
-
-        // 3. 创建发票记录
-        Invoice invoice = new Invoice();
-        invoice.setUserId(userId);
-        invoice.setOrderId(request.getOrderId());
-        invoice.setTitle(request.getTitle());
-        invoice.setTaxNo(request.getTaxNo());
-        invoice.setAmount(order.getFinalPrice());
-        invoice.setStatus(0);
-        invoiceMapper.insert(invoice);
-
-        notificationService.create(userId, "INVOICE_APPLIED",
-                "发票申请已提交",
-                "订单 " + order.getOrderNo() + " 的发票申请已提交，金额 ¥" + order.getFinalPrice(),
-                request.getOrderId());
-
-        log.info("用户[{}]申请发票，订单[{}]，抬头[{}]", userId, request.getOrderId(), request.getTitle());
-        return toVO(invoice, order);
-    }
 
     @Override
     public InvoiceVO getById(Long invoiceId, Long userId) {

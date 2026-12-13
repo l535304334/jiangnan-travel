@@ -44,7 +44,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api/order'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCheckTag, ElInput, ElMessage, ElRate } from 'element-plus'
 
 const route = useRoute()
 const router = useRouter()
