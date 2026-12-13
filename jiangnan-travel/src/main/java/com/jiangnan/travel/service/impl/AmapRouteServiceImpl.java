@@ -32,6 +32,7 @@ public class AmapRouteServiceImpl implements AmapRouteService {
 
     @Override
     public RoutePlanVO planRoute(double originLng, double originLat, double destLng, double destLat) {
+        if (apiKey == null || apiKey.isBlank()) return fallbackRoute(originLng, originLat, destLng, destLat);
         try {
             String origin = originLng + "," + originLat;
             String destination = destLng + "," + destLat;
@@ -46,12 +47,11 @@ public class AmapRouteServiceImpl implements AmapRouteService {
                             "%s?key=%s&origin=%s&destination=%s&strategy=%d&extensions=all&cartype=0",
                             baseUrl, apiKey, origin, destination, strategy
                     );
-                    log.info("高德路线规划[strategy={}]: origin={}, dest={}", strategy, origin, destination);
                     String response = restTemplate.getForObject(url, String.class);
                     RoutePlanVO plan = parseRouteResponse(response);
                     if (plan != null) candidates.add(plan);
                 } catch (Exception e) {
-                    log.warn("strategy={} 调用失败", strategy, e);
+                    log.warn("地图路线请求失败，策略 {}，类型 {}", strategy, e.getClass().getSimpleName());
                 }
             }
 
@@ -67,7 +67,7 @@ public class AmapRouteServiceImpl implements AmapRouteService {
 
             throw new RuntimeException("所有策略均失败");
         } catch (Exception e) {
-            log.error("高德驾车路径规划API调用失败，启用fallback模式", e);
+            log.warn("地图路线不可用，采用直线预估");
             return fallbackRoute(originLng, originLat, destLng, destLat);
         }
     }
@@ -196,7 +196,6 @@ public class AmapRouteServiceImpl implements AmapRouteService {
      * fallback模式：基于直线距离估计的简单路线
      */
     private RoutePlanVO fallbackRoute(double originLng, double originLat, double destLng, double destLat) {
-        log.info("启用fallback路线规划: ({}, {}) -> ({}, {})", originLng, originLat, destLng, destLat);
 
         // 使用球面余弦定律计算直线距离（米）
         double earthRadius = 6371000;
@@ -232,7 +231,8 @@ public class AmapRouteServiceImpl implements AmapRouteService {
                 .tolls(0)
                 .steps(Collections.singletonList(step))
                 .path(path)
-                .strategy("直线距离（fallback）")
+                .approximate(true)
+                .strategy("直线估算")
                 .build();
     }
 }

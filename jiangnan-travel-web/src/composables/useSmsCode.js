@@ -1,4 +1,4 @@
-import { ref, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { userApi } from '@/api/user'
 
@@ -21,7 +21,11 @@ export function useSmsCode(phoneRef, options = {}) {
 
   const countdown = ref(0)
   const sending = ref(false)
+  const available = ref(false)
   let timer = null
+  onMounted(async () => {
+    try { available.value = (await userApi.smsStatus()).data.available } catch { available.value = false }
+  })
 
   /** 清除倒计时定时器 */
   const clearTimer = () => {
@@ -44,6 +48,7 @@ export function useSmsCode(phoneRef, options = {}) {
 
   /** 发送验证码 */
   const sendCode = async () => {
+    if (!available.value || sending.value || countdown.value > 0) return
     // 获取手机号
     const phone = typeof phoneRef === 'function' ? phoneRef() : phoneRef.value
 
@@ -71,5 +76,5 @@ export function useSmsCode(phoneRef, options = {}) {
     }
   }
 
-  return { sendCode, countdown, sending }
+  return { sendCode, countdown, sending, available }
 }

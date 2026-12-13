@@ -29,11 +29,16 @@
           <span class="lm-emoji-lg">{{ typeEmoji(lm.name) }}</span>
         </div>
         <div class="lm-info">
-          <div class="lm-name" v-html="highlightMatch(lm.name)"></div>
+          <div class="lm-name">
+            <component :is="i % 2 ? 'mark' : 'span'" v-for="(part, i) in highlightParts(lm.name)" :key="i">{{ part }}</component>
+          </div>
           <el-tag size="small" :type="getCityColor(lm.city).tag">{{ lm.city }}</el-tag>
         </div>
         <div class="lm-footer">
-          <span class="lm-desc-text" v-html="highlightMatch(lm.description || lm.name + ' — 江南文化名胜')"></span>
+          <span class="lm-desc-text">
+            <component :is="i % 2 ? 'mark' : 'span'"
+                       v-for="(part, i) in highlightParts(lm.description || lm.name)" :key="i">{{ part }}</component>
+          </span>
           <el-button text type="primary" size="small" @click.stop="goOrder(lm)">打车去</el-button>
         </div>
       </div>
@@ -58,7 +63,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElEmpty, ElInput, ElMessage, ElTag } from 'element-plus'
 import { aiApi } from '@/api/ai'
 
 const router = useRouter()
@@ -122,12 +127,12 @@ const onSearchInput = () => {
   searchTimer = setTimeout(() => { searchLandmarks() }, 300)
 }
 
-const highlightMatch = (text) => {
-  if (!searchKeyword.value.trim() || !text) return text
+const highlightParts = (text) => {
+  if (!searchKeyword.value.trim() || !text) return [text]
   const kw = searchKeyword.value.trim()
   const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const regex = new RegExp(`(${escaped})`, 'gi')
-  return text.replace(regex, '<mark style="background:#e6f7ff;color:#1890ff;padding:0 2px;border-radius:2px">$1</mark>')
+  return text.split(regex)
 }
 
 const searchLandmarks = async () => {

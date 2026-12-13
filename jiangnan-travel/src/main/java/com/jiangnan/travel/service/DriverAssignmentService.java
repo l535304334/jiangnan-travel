@@ -9,7 +9,7 @@ import com.jiangnan.travel.vo.OrderVO;
 public interface DriverAssignmentService {
 
     /**
-     * 为已支付订单指派司机。
+     * 为待接单订单指派司机。
      * 策略：优先距离最近，其次评分最高。
      */
     OrderVO assignDriver(Long orderId);

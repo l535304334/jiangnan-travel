@@ -1,17 +1,9 @@
-# 后端测试一键脚本 — 从 deploy/.env 加载环境变量后运行 mvn test
-# 前置条件：本机 MySQL(3306) 与 Redis(6379) 已启动，deploy/.env 已配置
+# 仅使用当前进程显式提供的隔离连接。不要读取部署凭据。
 $ErrorActionPreference = 'Stop'
-
-$envFile = Join-Path $PSScriptRoot '..\deploy\.env'
-if (-not (Test-Path $envFile)) {
-    Write-Error "未找到 $envFile — 请先复制 deploy/.env.example 为 deploy/.env 并填写本机配置"
+if ($env:DB_HOST -ne '127.0.0.1' -or $env:DB_NAME -cnotmatch '^qa_[a-z0-9_]+$' -or
+    !$env:DB_PORT -or !$env:DB_USER -or !$env:JWT_SECRET -or
+    $env:SPRING_DATA_REDIS_HOST -ne '127.0.0.1' -or !$env:SPRING_DATA_REDIS_PORT) {
+    throw '请先按 tests/README.md 配置回环测试库、独立 Redis 和临时签名密钥。'
 }
-
-Get-Content $envFile | Where-Object { $_ -match '^\s*[^#].*=' } | ForEach-Object {
-    $k, $v = $_ -split '=', 2
-    [Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim(), 'Process')
-}
-
-Set-Location (Join-Path $PSScriptRoot '..\jiangnan-travel')
-mvn test
+mvn -B -f "$PSScriptRoot/../jiangnan-travel/pom.xml" test
 exit $LASTEXITCODE

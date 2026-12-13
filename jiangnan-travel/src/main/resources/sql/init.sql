@@ -3,6 +3,7 @@
 -- 数据库: smart_travel
 -- 版本: 1.0.0
 -- 日期: 2026-07-06
+-- 完整初始化顺序见 deploy/docker-compose.yml，账单和操作日志由 migration_runtime_schema.sql 补齐。
 -- =====================================================
 
 CREATE DATABASE IF NOT EXISTS smart_travel
@@ -94,7 +95,10 @@ CREATE TABLE t_order (
     base_price          DECIMAL(10,2)   DEFAULT 0.00                COMMENT '基础价格',
     surge_factor        DECIMAL(4,2)    DEFAULT 1.00                COMMENT '动态加价系数(上限1.5)',
     coupon_discount     DECIMAL(10,2)   DEFAULT 0.00                COMMENT '优惠券抵扣',
-    final_price         DECIMAL(10,2)   DEFAULT 0.00                COMMENT '最终实付',
+    final_price         DECIMAL(10,2)   DEFAULT 0.00                COMMENT '订单参考费用',
+    idempotent_key      VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    quote_time_fee      DECIMAL(10,2)   NULL,
+    quote_vip_discount  DECIMAL(10,2)   NULL,
     toll_fee            DECIMAL(8,2)    DEFAULT 0.00                COMMENT '高速过路费',
     status              TINYINT         DEFAULT 0                   COMMENT '0待接单 1已接单 2已到达 3行程中 4已完成 5已取消 6风控拦截',
     cancel_reason       VARCHAR(255)    DEFAULT ''                  COMMENT '取消原因',
@@ -110,6 +114,7 @@ CREATE TABLE t_order (
     INDEX idx_driver (driver_id),
     INDEX idx_status (status),
     INDEX idx_order_no (order_no),
+    UNIQUE INDEX uq_order_user_request (user_id, idempotent_key),
     INDEX idx_create_time (create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订单表';
 
@@ -147,6 +152,7 @@ CREATE TABLE t_coupon (
     name            VARCHAR(50)     NOT NULL                    COMMENT '优惠券名称',
     threshold       DECIMAL(10,2)   NOT NULL                    COMMENT '满减门槛',
     discount        DECIMAL(10,2)   NOT NULL                    COMMENT '优惠金额',
+    remaining_stock INT UNSIGNED    NULL                        COMMENT '剩余可领取数量，空表示不限量',
     valid_days      INT             NOT NULL DEFAULT 30         COMMENT '有效天数',
     status          TINYINT         DEFAULT 1                   COMMENT '0禁用 1启用',
     create_time     DATETIME        DEFAULT CURRENT_TIMESTAMP   COMMENT '创建时间'
@@ -454,6 +460,7 @@ CREATE TABLE t_bus_line (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='城际班线';
 
 -- 23. 班次时刻表
+DROP TABLE IF EXISTS t_bus_reservation;
 DROP TABLE IF EXISTS t_bus_schedule;
 CREATE TABLE t_bus_schedule (
     id              BIGINT          PRIMARY KEY AUTO_INCREMENT  COMMENT '班次ID',
@@ -468,6 +475,15 @@ CREATE TABLE t_bus_schedule (
     CONSTRAINT fk_bus_line FOREIGN KEY (line_id) REFERENCES t_bus_line(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='班次时刻表';
 
+CREATE TABLE IF NOT EXISTS t_bus_reservation (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    schedule_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE INDEX uq_reservation_schedule_user (schedule_id, user_id),
+    INDEX idx_reservation_user (user_id, create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='免支付班次预订';
+
 -- =====================================================
 -- 五、种子数据
 -- =====================================================
@@ -477,10 +493,6 @@ INSERT INTO t_car_type (name, base_price, mid_per_km, long_per_km, super_long_pe
 ('快车',  8.00, 1.80, 1.60, 1.40, 0.30, 3),
 ('专车', 12.00, 2.50, 2.20, 2.00, 0.50, 3),
 ('商务七座', 15.00, 3.20, 2.80, 2.50, 0.60, 7);
-
--- 管理员种子数据（默认密码: 123456）
-INSERT INTO t_admin (username, password, real_name, role) VALUES
-('admin', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iKTVKIUi', '系统管理员', 'super_admin');
 
 -- 优惠券种子数据
 INSERT INTO t_coupon (name, threshold, discount, valid_days) VALUES

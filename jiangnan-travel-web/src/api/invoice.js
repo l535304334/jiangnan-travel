@@ -1,11 +1,6 @@
 import request from './request'
 
 export const invoiceApi = {
-  /** 申请发票 */
-  apply(data) {
-    return request.post('/invoice/apply', data)
-  },
-
   /** 发票详情 */
   detail(id) {
     return request.get(`/invoice/${id}`)

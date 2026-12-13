@@ -47,5 +47,6 @@ public class EstimateRequest {
     @Schema(description = "优惠券ID(可选)", example = "1")
     private Long couponId;
     @Schema(description = "用户ID（由后端填充）", hidden = true)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Long userId;
 }

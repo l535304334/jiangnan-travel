@@ -1,5 +1,6 @@
 // 江南出行全量 API 功能测试
-const BASE = 'http://localhost:8080';
+import { TEST_DRIVER_PASSWORD } from './test-helper.mjs'
+import { request as apiRequest, TEST_PASSENGER, TEST_ADMIN, TEST_ADMIN_PASSWORD, TEST_DRIVER, TEST_PASSWORD } from './test-helper.mjs';
 
 let userToken = null;
 let driverToken = null;
@@ -10,16 +11,9 @@ let testUserId = null;
 const results = [];
 
 async function request(method, path, body = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  const options = { method, headers };
-  if (body) options.body = JSON.stringify(body);
   try {
-    const res = await fetch(`${BASE}${path}`, options);
-    const text = await res.text();
-    let data = null;
-    try { data = JSON.parse(text); } catch { data = text; }
-    return { status: res.status, data };
+    const result = await apiRequest(method, path, body, token);
+    return { status: result.status, data: result.body };
   } catch (e) {
     return { status: 0, error: e.message };
   }
@@ -36,7 +30,7 @@ async function testPublic() {
   const endpoints = [
     ['GET', '/api/landmark', '文旅地标列表'],
     ['GET', '/api/landmark/search?city=南昌&keyword=滕王阁', '文旅地标搜索'],
-    ['GET', '/api/coupon/list', '优惠券列表（文档称公开，实际需认证）'],
+    ['GET', '/api/coupon/list', '公开优惠券列表'],
     ['GET', '/api/campaign/list', '活动列表'],
     ['GET', '/api/vip/levels', 'VIP等级列表'],
     ['GET', '/api/vip/benefits', 'VIP权益'],
@@ -55,15 +49,15 @@ async function testPublic() {
 
 async function testAuth() {
   console.log('\n=== 认证接口测试 ===');
-  const userLogin = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' });
+  const userLogin = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD });
   record('用户密码登录', '/api/user/login-password', userLogin.status, userLogin.status === 200 && userLogin.data?.code === 200);
   if (userLogin.data?.code === 200) userToken = userLogin.data.data.token;
 
-  const driverLogin = await request('POST', '/api/driver/login', { phone: '13810000001' });
+  const driverLogin = await request('POST', '/api/driver/login', { phone: TEST_DRIVER, password: TEST_DRIVER_PASSWORD });
   record('司机登录', '/api/driver/login', driverLogin.status, driverLogin.status === 200 && driverLogin.data?.code === 200);
   if (driverLogin.data?.code === 200) driverToken = driverLogin.data.data.token;
 
-  const adminLogin = await request('POST', '/api/admin/login', { username: 'admin', password: '123456' });
+  const adminLogin = await request('POST', '/api/admin/login', { username: TEST_ADMIN, password: TEST_ADMIN_PASSWORD });
   record('管理员登录', '/api/admin/login', adminLogin.status, adminLogin.status === 200 && adminLogin.data?.code === 200);
   if (adminLogin.data?.code === 200) adminToken = adminLogin.data.data.token;
 }
@@ -82,12 +76,12 @@ async function testUser() {
   const orderList = await request('GET', '/api/order/list', null, userToken);
   record('订单列表', '/api/order/list', orderList.status, orderList.status === 200 && orderList.data?.code === 200);
 
-  if (orderList.data?.data?.records?.length > 0) {
-    testOrderId = orderList.data.data.records[0].id;
+  if (orderList.data?.data?.length > 0) {
+    testOrderId = orderList.data.data[0].id;
     const detail = await request('GET', `/api/order/${testOrderId}`, null, userToken);
     record('订单详情', `/api/order/${testOrderId}`, detail.status, detail.status === 200 && detail.data?.code === 200);
   } else {
-    console.log('ℹ️ 无历史订单，跳过订单详情/取消测试');
+    record('订单详情需要历史订单', '/api/order/list', orderList.status, false);
   }
 
   const myCoupon = await request('GET', '/api/coupon/my', null, userToken);
@@ -99,8 +93,14 @@ async function testUser() {
   const hotspots = await request('GET', '/api/ai/hotspots', null, userToken);
   record('需求热点(需登录)', '/api/ai/hotspots', hotspots.status, hotspots.status === 200 && hotspots.data?.code === 200);
 
+  const ai = await request('GET', '/api/ai/status', null, userToken);
+  const available = ai.data?.data?.available;
+  record('AI 服务状态', '/api/ai/status', ai.status,
+    ai.status === 200 && ai.data?.code === 200 && typeof available === 'boolean');
   const aiChat = await request('POST', '/api/ai/chat', { message: '你好', sessionId: null }, userToken);
-  record('AI聊天(需登录)', '/api/ai/chat', aiChat.status, aiChat.status === 200 && aiChat.data?.code === 200);
+  const expected = available ? 200 : 503;
+  record(available ? 'AI 聊天' : '未配置 AI 时明确提示不可用', '/api/ai/chat', aiChat.status,
+    aiChat.status === expected && aiChat.data?.code === expected);
 
   const unread = await request('GET', '/api/notification/unread-count', null, userToken);
   record('未读通知数', '/api/notification/unread-count', unread.status, unread.status === 200 && unread.data?.code === 200);
@@ -173,6 +173,7 @@ async function printSummary() {
   const failed = results.filter(r => !r.ok).length;
   console.log(`总计: ${results.length} | 通过: ${passed} | 失败: ${failed} | 通过率: ${(passed/results.length*100).toFixed(1)}%`);
   if (failed > 0) {
+    process.exitCode = 1;
     console.log('\n失败项：');
     results.filter(r => !r.ok).forEach(r => console.log(`  ❌ ${r.name} [${r.path}] status:${r.status}`));
   }

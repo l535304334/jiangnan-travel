@@ -84,6 +84,7 @@ public class PricingServiceImpl implements PricingService {
         if (request.getCouponId() != null && request.getUserId() != null) {
             couponDiscount = calcCouponDiscount(request.getCouponId(), request.getUserId(), detail.getSubtotal());
         }
+        couponDiscount = couponDiscount.min(detail.getSubtotal().add(surgeAmount));
         detail.setCouponDiscount(couponDiscount);
 
         // VIP折扣
@@ -101,6 +102,7 @@ public class PricingServiceImpl implements PricingService {
         BigDecimal total = detail.getSubtotal().add(surgeAmount)
                 .subtract(couponDiscount)
                 .subtract(vipDiscountAmount)
+                .max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
         detail.setTotalPrice(total);
 
@@ -115,17 +117,12 @@ public class PricingServiceImpl implements PricingService {
                 .surgeAmount(surgeAmount)
                 .couponDiscount(couponDiscount)
                 .estimateTotal(total)
+                .carTypeId(carTypeId)
                 .carTypeName(carType.getName())
                 .priceDetail(detail)
                 .tripType(tripType)
                 .tripTypeName(tripTypeName)
                 .build();
-    }
-
-    @Override
-    public EstimateVO recalculate(Long orderId) {
-        // 供动态调价后重新计算用（Week 2 周二实现）
-        throw new UnsupportedOperationException("待实现");
     }
 
     /**
@@ -223,7 +220,8 @@ public class PricingServiceImpl implements PricingService {
         }
 
         Coupon coupon = couponMapper.selectById(userCoupon.getCouponId());
-        if (coupon == null) return BigDecimal.ZERO;
+        if (coupon == null || !Integer.valueOf(1).equals(coupon.getStatus())
+                || coupon.getDiscount() == null || coupon.getDiscount().signum() <= 0) return BigDecimal.ZERO;
 
         if (orderAmount.compareTo(coupon.getThreshold()) < 0) {
             return BigDecimal.ZERO; // 未达门槛

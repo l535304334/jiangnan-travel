@@ -1,24 +1,13 @@
-const BASE = 'http://localhost:8080'
+import { TEST_DRIVER_PASSWORD } from './test-helper.mjs'
+import { request, TEST_PASSENGER, TEST_ADMIN, TEST_ADMIN_PASSWORD, TEST_DRIVER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const body = await res.json().catch(() => null)
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode) {
   const { status, body } = await request(method, path, data, token)
   let ok = status === expectStatus
-  if (expectCode !== undefined && body) {
-    ok = ok && body.code === expectCode
+  if (expectCode !== undefined) {
+    ok = ok && body?.code === expectCode
   }
   results.push({ name, status, expected: expectStatus, code: body?.code, ok })
   ok ? pass++ : fail++
@@ -27,22 +16,22 @@ async function test(name, method, path, data, token, expectStatus, expectCode) {
 console.log('=== 认证边界测试 ===')
 
 // 1. 正常登录获取 token
-const userLogin = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const userLogin = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const userToken = userLogin.body.data.token
 
-const driverLogin = await request('POST', '/api/driver/login', { phone: '13810000001' })
+const driverLogin = await request('POST', '/api/driver/login', { phone: TEST_DRIVER, password: TEST_DRIVER_PASSWORD })
 const driverToken = driverLogin.body.data.token
 
-const adminLogin = await request('POST', '/api/admin/login', { username: 'admin', password: '123456' })
+const adminLogin = await request('POST', '/api/admin/login', { username: TEST_ADMIN, password: TEST_ADMIN_PASSWORD })
 const adminToken = adminLogin.body.data.token
 
-// 2. 错误密码 - 业务错误，HTTP 200，code 非 200
-await test('乘客登录-错误密码', 'POST', '/api/user/login-password', { phone: '13900001111', password: 'wrong' }, null, 200, 401)
-await test('管理员登录-错误密码', 'POST', '/api/admin/login', { username: 'admin', password: 'wrong' }, null, 200, 401)
+// 2. 错误密码
+await test('乘客登录-错误密码', 'POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: 'wrong' }, null, 401, 401)
+await test('管理员登录-错误密码', 'POST', '/api/admin/login', { username: TEST_ADMIN, password: 'wrong' }, null, 401, 401)
 
 // 3. 缺少参数 - 业务错误
-await test('乘客登录-缺少密码', 'POST', '/api/user/login-password', { phone: '13900001111' }, null, 200, 400)
-await test('管理员登录-缺少用户名', 'POST', '/api/admin/login', { password: '123456' }, null, 200, 400)
+await test('乘客登录-缺少密码', 'POST', '/api/user/login-password', { phone: TEST_PASSENGER }, null, 400, 400)
+await test('管理员登录-缺少用户名', 'POST', '/api/admin/login', { password: TEST_ADMIN_PASSWORD }, null, 400, 400)
 
 // 4. 无 Token 访问受保护接口
 await test('无Token访问用户资料', 'GET', '/api/user/profile', null, null, 401)

@@ -18,15 +18,16 @@ public class OrderVO {
 
     @Schema(description = "订单ID", example = "1")
     private Long id;
-    @Schema(description = "订单编号", example = "JN20240101001")
+    @Schema(description = "订单编号")
     private String orderNo;
     @Schema(description = "用户ID", example = "1")
     private Long userId;
     @Schema(description = "司机ID", example = "1")
     private Long driverId;
-    @Schema(description = "司机姓名", example = "张师傅")
+    private Long carTypeId;
+    @Schema(description = "司机姓名")
     private String driverName;
-    @Schema(description = "车牌号", example = "赣A·88888")
+    @Schema(description = "车牌号")
     private String carPlate;
 
     @Schema(description = "起点地址", example = "江南大学东门")

@@ -23,13 +23,15 @@
       <div class="info-item"><label>预估距离</label><span>{{ order.distance ? (order.distance/1000).toFixed(1) + ' km' : '---' }}</span></div>
     </div>
 
-    <div class="map-placeholder app-card">
-      <el-icon :size="36"><MapLocation /></el-icon>
-      <p>地图导航区域</p>
+    <div class="app-card" v-if="markers.length">
+      <AmapView :center="[markers[0].lng, markers[0].lat]" :markers="markers" style="height: 200px" />
     </div>
 
     <div class="action-btns app-section">
-      <el-button v-if="order.status === 0" type="success" size="large" @click="doAction('accept')">接单</el-button>
+      <template v-if="order.status === 9">
+        <el-button type="success" size="large" :loading="busy" @click="doAction('accept')">接受派单</el-button>
+        <el-button size="large" :disabled="busy" @click="doAction('reject')">拒绝派单</el-button>
+      </template>
       <el-button v-if="order.status === 1" type="warning" size="large" @click="doAction('arrive')">到达</el-button>
       <el-button v-if="order.status === 2" type="primary" size="large" @click="doAction('start')">开始行程</el-button>
       <el-button v-if="order.status === 3" type="success" size="large" @click="doAction('complete')">完成行程</el-button>
@@ -39,16 +41,21 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { orderApi } from '@/api/order'
+import { useRoute, useRouter } from 'vue-router'
 import { driverApi } from '@/api/driver'
-import { MapLocation } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import AmapView from '@/components/AmapView.vue'
+import { ElButton, ElMessage, ElTag } from 'element-plus'
 
 const route = useRoute()
+const router = useRouter()
 const order = ref({})
+const markers = computed(() => [
+  { lng: order.value.startLng, lat: order.value.startLat, title: order.value.startAddress },
+  { lng: order.value.endLng, lat: order.value.endLat, title: order.value.endAddress }
+].filter(point => Number.isFinite(point.lng) && Number.isFinite(point.lat)))
+const busy = ref(false)
 
-const statusMap = { 0: '待接单', 1: '待到达', 2: '行程中', 3: '待完成', 4: '已完成', 5: '已取消' }
+const statusMap = { 1: '待到达', 2: '已到达', 3: '行程中', 4: '已完成', 5: '已取消', 9: '待确认派单' }
 const statusTypeMap = { 0: 'warning', 1: 'info', 2: '', 3: 'primary', 4: 'success', 5: 'info' }
 
 const statusText = computed(() => statusMap[order.value.status] || '---')
@@ -56,26 +63,35 @@ const statusType = computed(() => statusTypeMap[order.value.status] || 'info')
 
 const loadOrder = async () => {
   try {
-    const res = await orderApi.detail(route.params.id)
+    const res = await driverApi.orderDetail(route.params.id)
     order.value = res.data || res
-  } catch (e) {
-    ElMessage.error(e?.message || '加载订单失败')
+  } catch {
+    order.value = {}
   }
 }
 
 const doAction = async (action) => {
   const actions = {
-    accept: () => driverApi.acceptOrder(route.params.id),
+    accept: () => driverApi.acceptAssignment(route.params.id),
+    reject: () => driverApi.rejectAssignment(route.params.id),
     arrive: () => driverApi.arriveOrder(route.params.id),
     start: () => driverApi.startTrip(route.params.id),
     complete: () => driverApi.completeTrip(route.params.id)
   }
+  if (busy.value) return
+  busy.value = true
   try {
-    await actions[action]()
+    const res = await actions[action]()
+    if (action === 'reject') {
+      await router.push('/driver/home')
+      return
+    }
+    order.value = res.data
     ElMessage.success('操作成功')
-    loadOrder()
-  } catch (e) {
-    ElMessage.error(e?.message || '操作失败')
+  } catch {
+    await loadOrder()
+  } finally {
+    busy.value = false
   }
 }
 

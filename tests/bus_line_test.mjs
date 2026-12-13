@@ -1,90 +1,52 @@
-const BASE = 'http://localhost:8080'
-let pass = 0, fail = 0
-const results = []
+import assert from 'node:assert/strict'
+import { expectSuccess, getToken, request, TEST_ADMIN, TEST_ADMIN_PASSWORD, TEST_OTHER_PASSENGER } from './test-helper.mjs'
 
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
+const lineId = Number(process.env.JIANGNAN_TEST_BUS_LINE)
+const scheduleId = Number(process.env.JIANGNAN_TEST_BUS_SCHEDULE)
+assert.ok(lineId > 0 && scheduleId > 0, '需要专用的一座班次')
+const first = await getToken()
+const second = await getToken(TEST_OTHER_PASSENGER)
+const path = '/api/bus-line/' + lineId
+const reserve = token => request('POST', '/api/bus-line/reserve', { scheduleId }, token)
+const before = expectSuccess(await request('GET', path), '班线详情')
+assert.equal(before.schedules.find(schedule => schedule.id === scheduleId).remaining, 1)
 
-async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
-  const { status, body } = await request(method, path, data, token)
-  let ok = status === expectStatus
-  if (expectCode !== undefined && body) {
-    ok = ok && body.code === expectCode
-  }
-  if (checkFn && body) {
-    ok = ok && checkFn(body)
-  }
-  results.push({ name, status, expected: expectStatus, code: body?.code, ok })
-  ok ? pass++ : fail++
-}
+const attempts = await Promise.all([reserve(first), reserve(first), reserve(second)])
+const winner = attempts[2].status === 200 ? second : first
+const loser = winner === first ? second : first
+assert.equal(attempts.filter(a => a.status === 200).length, winner === first ? 2 : 1)
+assert.ok(attempts.filter(a => a.status !== 200).every(a => a.status === 400))
+const original = attempts.find(a => a.status === 200).body.data
+assert.ok(original.reservationId)
+assert.equal(original.remaining, 0)
+console.log('✅ 并发预订只有一名乘客占用最后一个座位')
 
-console.log('=== 城际班线购票测试 ===')
+const replay = expectSuccess(await reserve(winner), '重试预订')
+assert.equal(replay.reservationId, original.reservationId)
+assert.equal(replay.remaining, 0)
+assert.equal((await reserve(loser)).status, 400)
+console.log('✅ 重试返回原预订，库存为零时其他乘客无法预订')
 
-const login = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
-const token = login.body.data.token
-const userId = login.body.data.userId
-
-// 1. 班线列表
-let lineId = null
-await test('班线列表', 'GET', '/api/bus-line/list', null, null, 200, 200, b => {
-  const list = b.data || []
-  if (list.length > 0) lineId = list[0].id
-  return list.length > 0
-})
-
-// 2. 班线详情
-let scheduleId = null
-let originalRemaining = null
-if (lineId) {
-  await test('班线详情', 'GET', `/api/bus-line/${lineId}`, null, null, 200, 200, b => {
-    const schedules = b.data?.schedules || []
-    const avail = schedules.find(s => s.remaining > 0)
-    if (avail) {
-      scheduleId = avail.id
-      originalRemaining = avail.remaining
-    }
-    return b.data && b.data.id === lineId
-  })
-}
-
-// 3. 购票
-if (scheduleId) {
-  await test('班线购票', 'POST', '/api/bus-line/purchase', { scheduleId }, token, 200, 200, b => {
-    return b.data && b.data.id === scheduleId && b.data.remaining === originalRemaining - 1
-  })
-
-  // 4. 再次查询详情，余票减少
-  await test('购票后余票减少', 'GET', `/api/bus-line/${lineId}`, null, null, 200, 200, b => {
-    const schedules = b.data?.schedules || []
-    const s = schedules.find(x => x.id === scheduleId)
-    return s && s.remaining === originalRemaining - 1
-  })
-}
-
-// 5. 无余票购票失败（如果找到余票为0的班次）
-const detail = await request('GET', `/api/bus-line/${lineId}`, null, null)
-const soldOut = (detail.body?.data?.schedules || []).find(s => s.remaining <= 0)
-if (soldOut) {
-  await test('无余票购票失败', 'POST', '/api/bus-line/purchase', { scheduleId: soldOut.id }, token, 200, 400)
-}
-
-// 6. 无Token购票返回401
-await test('无Token购票', 'POST', '/api/bus-line/purchase', { scheduleId: scheduleId || 1 }, null, 401, 401)
-
-results.forEach(r => {
-  const icon = r.ok ? '✅' : '❌'
-  console.log(`${icon} ${r.name} -> HTTP:${r.status} (expected:${r.expected}) code:${r.code ?? '-'}`)
-})
-
-console.log(`\n总计: ${pass + fail} | 通过: ${pass} | 失败: ${fail}`)
-process.exit(fail > 0 ? 1 : 0)
+const mine = expectSuccess(await request('GET', path, null, winner), '读取自己的预订')
+const foreign = expectSuccess(await request('GET', path, null, loser), '读取班次余位')
+assert.equal(mine.schedules.find(schedule => schedule.id === scheduleId).reservationId, original.reservationId)
+assert.equal(foreign.schedules.find(schedule => schedule.id === scheduleId).reservationId ?? null, null)
+assert.equal((await reserve(null)).status, 401)
+console.log('✅ 重载可读自己的预订，其他乘客不读取预订标识')
+const admin = expectSuccess(await request('POST', '/api/admin/login',
+  { username: TEST_ADMIN, password: TEST_ADMIN_PASSWORD }), '管理端登录').token
+const change = await request('PUT', '/api/admin/bus/schedules/' + scheduleId,
+  { lineId, departTime: '12:00:00', arriveTime: '13:00:00', ticketCount: 1, status: 1 }, admin)
+assert.equal(change.status, 400)
+const changeLine = await request('PUT', path.replace('/api/bus-line/', '/api/admin/bus-lines/'),
+  { lineName: '调整后的测试班线', startCity: '赣州', endCity: '九江', price: 23, duration: 60 }, admin)
+assert.equal(changeLine.status, 400)
+expectSuccess(await request('DELETE', '/api/admin/bus/schedules/' + scheduleId, null, admin), '停运班次')
+const historical = expectSuccess(await request('GET', '/api/bus-line/reservations', null, winner), '查历史预订')
+const seen = historical.find(item => item.reservationId === original.reservationId)
+assert.equal(seen?.status, 0)
+assert.match(seen?.departTime, /^08:00/)
+const otherHistory = expectSuccess(await request('GET', '/api/bus-line/reservations', null, loser), '查他人会话的预订')
+assert.ok(!otherHistory.some(item => item.reservationId === original.reservationId))
+console.log('✅ 已有预订时不可改班次时间，停运后乘客本人仍可查询历史')
+console.log('总计: 4 | 通过: 4 | 失败: 0')

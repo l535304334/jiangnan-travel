@@ -33,7 +33,7 @@
       </router-view>
     </main>
 
-    <AiChatFloat />
+    <AiChatFloat v-if="chatAvailable" />
 
     <nav class="app-tabs">
       <div class="tab-item" :class="{ active: $route.path === '/home' }" @click="$router.push('/home')">
@@ -65,16 +65,21 @@
 </template>
 
 <script setup>
+import { validSession } from '@/stores/session'
+import { ElBadge, ElDropdown, ElDropdownItem, ElDropdownMenu, ElIcon } from 'element-plus'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { logoutSession } from '@/api/request'
 import { useUserStore } from '@/stores/user'
 import { Bell, HomeFilled, Compass, Plus, List, UserFilled, MagicStick } from '@element-plus/icons-vue'
 import AiChatFloat from '@/components/AiChatFloat.vue'
+import { aiApi } from '@/api/ai'
 import { notificationApi } from '@/api/notification'
 
 const router = useRouter()
 const userStore = useUserStore()
 const unreadCount = ref(0)
+const chatAvailable = ref(false)
 
 // WebSocket 连接（用于实时更新未读数量）
 let ws = null
@@ -82,7 +87,7 @@ let reconnectTimer = null
 let reconnectDelay = 1000
 const MAX_RECONNECT_DELAY = 30000
 const userInfo = userStore.userInfo || {}
-const token = localStorage.getItem("token")
+const hasSession = validSession('user')
 
 function scheduleReconnect() {
   if (reconnectTimer) return
@@ -94,7 +99,7 @@ function scheduleReconnect() {
 }
 
 function connectWebSocket() {
-  if (!token || !userInfo.id) return
+  if (!hasSession || !userInfo.id) return
   const wsUrl = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/notification/${userInfo.id}`
   try {
     ws = new WebSocket(wsUrl)
@@ -116,17 +121,19 @@ const handleBellClick = () => {
   router.push('/message-center')
 }
 
-const handleHeaderCommand = (command) => {
-  if (command === 'switch') {
-    userStore.logout()
-    router.push('/login')
-  } else if (command === 'logout') {
-    userStore.logout()
-    router.push('/login')
+const handleHeaderCommand = async command => {
+  if (!['switch', 'logout'].includes(command)) return
+  try {
+    if (!await logoutSession('user')) return
+    userStore.reset()
+    await router.push('/login')
+  } catch {
+    // 请求拦截器已显示退出失败。
   }
 }
 
 onMounted(() => {
+  aiApi.status().then(res => { chatAvailable.value = res.data.available }).catch(() => {})
   loadUnreadCount()
   connectWebSocket()
 })

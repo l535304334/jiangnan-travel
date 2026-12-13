@@ -1,6 +1,12 @@
 package com.jiangnan.travel.websocket;
 
 import com.jiangnan.travel.security.JwtUtil;
+import com.jiangnan.travel.security.AccountState;
+import com.jiangnan.travel.enums.OrderStatus;
+import com.jiangnan.travel.entity.Driver;
+import com.jiangnan.travel.mapper.DriverMapper;
+import com.jiangnan.travel.mapper.OrderMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiangnan.travel.security.TokenBlacklistService;
 import jakarta.websocket.*;
 import jakarta.websocket.server.ServerEndpoint;
@@ -19,7 +25,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class DriverLocationServer {
 
     private static JwtUtil jwtUtil;
+    private static DriverMapper driverMapper;
+    private static OrderMapper orderMapper;
+    private static final String DRIVER_ID = "driverId";
+
+    @Autowired
+    public void setMappers(DriverMapper drivers, OrderMapper orders) {
+        driverMapper = drivers;
+        orderMapper = orders;
+    }
     private static TokenBlacklistService blacklistService;
+    private static AccountState accountState;
+
+    @Autowired
+    public void setAccountState(AccountState state) {
+        DriverLocationServer.accountState = state;
+    }
     private static final ConcurrentHashMap<Long, Session> driverSessions = new ConcurrentHashMap<>();
     /** L-05 修复：全局连接数限流，防止 WebSocket DoS */
     private static final AtomicInteger totalConnections = new AtomicInteger(0);
@@ -39,8 +60,15 @@ public class DriverLocationServer {
     public void onOpen(Session session) {
         String token = JwtCookieConfigurator.getToken(session);
         if (token == null || !jwtUtil.validateToken(token) ||
-                (blacklistService != null && blacklistService.isBlacklisted(token))) {
+                !"DRIVER".equals(jwtUtil.getRole(token)) ||
+                blacklistService.isBlacklisted(token) || !accountState.active(jwtUtil.getUserId(token), "DRIVER")) {
             try { session.close(); } catch (Exception ignored) {}
+            return;
+        }
+        Driver driver = driverMapper.selectOne(new LambdaQueryWrapper<Driver>()
+                .eq(Driver::getUserId, jwtUtil.getUserId(token)).eq(Driver::getVerifyStatus, 1));
+        if (driver == null) {
+            try { session.close(); } catch (IOException e) { log.debug("关闭 WebSocket 失败"); }
             return;
         }
         if (totalConnections.incrementAndGet() > MAX_TOTAL_CONNECTIONS) {
@@ -49,16 +77,26 @@ public class DriverLocationServer {
             try { session.close(); } catch (Exception ignored) {}
             return;
         }
-        Long driverId = jwtUtil.getUserId(token);
-        driverSessions.put(driverId, session);
+        Long driverId = driver.getId();
+        session.getUserProperties().put(DRIVER_ID, driverId);
+        Session previous = driverSessions.put(driverId, session);
+        if (previous != null) {
+            try { previous.close(); } catch (IOException e) { log.debug("关闭旧 WebSocket 失败"); }
+        }
         log.info("司机[{}] WS 已连接", driverId);
     }
 
-    @OnMessage
+    @OnMessage(maxMessageSize = 128)
     public void onMessage(String message, Session session) {
         // message: "ping" -> "pong" 或 "orderId,lat,lng" -> 转发给订单订阅者
         Long driverId = getDriverId(session);
-        if (driverId == null) return;
+        if (driverId == null || driverSessions.get(driverId) != session) return;
+        String token = JwtCookieConfigurator.getToken(session);
+        if (!jwtUtil.validateToken(token) || blacklistService.isBlacklisted(token)
+                || !accountState.active(jwtUtil.getUserId(token), "DRIVER")) {
+            try { session.close(); } catch (IOException e) { log.debug("关闭失效 WebSocket 失败"); }
+            return;
+        }
         String trimmed = message.trim();
         if ("ping".equals(trimmed)) {
             try { session.getBasicRemote().sendText("pong"); } catch (IOException ignored) {}
@@ -69,6 +107,12 @@ public class DriverLocationServer {
                     Long orderId = Long.parseLong(parts[0].trim());
                     BigDecimal lat = new BigDecimal(parts[1].trim());
                     BigDecimal lng = new BigDecimal(parts[2].trim());
+                    var order = orderMapper.selectById(orderId);
+                    if (order == null || !driverId.equals(order.getDriverId())
+                            || order.getStatus() != OrderStatus.IN_PROGRESS.getCode()
+                            || !validScale(lat) || !validScale(lng)
+                            || lat.abs().compareTo(BigDecimal.valueOf(90)) > 0
+                            || lng.abs().compareTo(BigDecimal.valueOf(180)) > 0) return;
                     String json = String.format(
                         "{\"type\":\"DRIVER_LOCATION\",\"orderId\":%d,\"lat\":%s,\"lng\":%s}",
                         orderId, lat.toPlainString(), lng.toPlainString()
@@ -79,14 +123,17 @@ public class DriverLocationServer {
         }
     }
 
+    private boolean validScale(BigDecimal coordinate) {
+        return coordinate.scale() >= 0 && coordinate.scale() <= 8 && coordinate.precision() <= 11;
+    }
+
     @OnClose
     public void onClose(Session session) {
         Long driverId = getDriverId(session);
         if (driverId != null) {
-            Session removed = driverSessions.remove(driverId);
-            if (removed != null) {
-                totalConnections.decrementAndGet();
-            }
+            driverSessions.remove(driverId, session);
+            session.getUserProperties().remove(DRIVER_ID);
+            totalConnections.decrementAndGet();
             log.info("司机[{}] WS 已断开", driverId);
         }
     }
@@ -104,9 +151,6 @@ public class DriverLocationServer {
     }
 
     private Long getDriverId(Session session) {
-        for (var entry : driverSessions.entrySet()) {
-            if (entry.getValue().equals(session)) return entry.getKey();
-        }
-        return null;
+        return (Long) session.getUserProperties().get(DRIVER_ID);
     }
 }

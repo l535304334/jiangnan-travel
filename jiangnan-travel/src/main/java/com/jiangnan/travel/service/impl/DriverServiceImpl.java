@@ -1,8 +1,10 @@
 package com.jiangnan.travel.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.enums.DriverStatus;
 import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.dto.DriverRegisterRequest;
 import com.jiangnan.travel.entity.CarType;
@@ -14,12 +16,15 @@ import com.jiangnan.travel.mapper.DriverMapper;
 import com.jiangnan.travel.mapper.OrderMapper;
 import com.jiangnan.travel.mapper.UserMapper;
 import com.jiangnan.travel.security.JwtUtil;
+import com.jiangnan.travel.security.LoginAttemptLimiter;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import com.jiangnan.travel.service.DriverService;
 import com.jiangnan.travel.vo.DriverVO;
 import com.jiangnan.travel.vo.LoginVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -39,20 +44,31 @@ public class DriverServiceImpl implements DriverService {
     private final CarTypeMapper carTypeMapper;
     private final OrderMapper orderMapper;
     private final JwtUtil jwtUtil;
+    private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptLimiter loginAttempts;
     // ponytail: local cache for userId→driverId, avoids DB query on every driver API call
     private final ConcurrentHashMap<Long, Long> driverIdCache = new ConcurrentHashMap<>();
 
     @Override
-    public LoginVO login(String phone) {
+    public LoginVO login(String phone, String password) {
+        String key = "login:driver:" + phone;
+        loginAttempts.check(key);
         User user = userMapper.selectOne(
                 new LambdaQueryWrapper<User>().eq(User::getPhone, phone));
-        if (user == null) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        if (user == null || user.getPassword() == null || !passwordEncoder.matches(password, user.getPassword())) {
+            loginAttempts.failed(key);
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "手机号或密码错误");
+        }
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.USER_STATUS_DISABLED);
+        }
 
         Driver driver = driverMapper.selectOne(
                 new LambdaQueryWrapper<Driver>().eq(Driver::getUserId, user.getId()));
         if (driver == null) throw new BusinessException(ErrorCode.DRIVER_NOT_FOUND);
-        if (driver.getVerifyStatus() == 0) throw new BusinessException(ErrorCode.DRIVER_NOT_VERIFIED);
+        if (!Integer.valueOf(1).equals(driver.getVerifyStatus())) throw new BusinessException(ErrorCode.DRIVER_NOT_VERIFIED);
 
+        loginAttempts.succeeded(key);
         String token = jwtUtil.generateToken(user.getId(), user.getPhone(), "DRIVER");
         return LoginVO.builder()
                 .token(token).userId(user.getId())
@@ -60,10 +76,12 @@ public class DriverServiceImpl implements DriverService {
     }
 
     @Override
-    public void register(DriverRegisterRequest request) {
-        User user = userMapper.selectOne(
-                new LambdaQueryWrapper<User>().eq(User::getPhone, request.getPhone()));
-        if (user == null) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+    @Transactional
+    public void register(Long userId, DriverRegisterRequest request) {
+        User user = userMapper.selectForUpdate(userId);
+        if (user == null || !Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.USER_STATUS_DISABLED);
+        }
 
         Long count = driverMapper.selectCount(
                 new LambdaQueryWrapper<Driver>().eq(Driver::getUserId, user.getId()));
@@ -83,20 +101,31 @@ public class DriverServiceImpl implements DriverService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long driverId, Integer status) {
-        Driver driver = driverMapper.selectById(driverId);
+        if (status == null || (status != DriverStatus.OFFLINE.getCode()
+                && status != DriverStatus.ONLINE_IDLE.getCode())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "仅可切换为离线或在线待命");
+        }
+        Driver driver = driverMapper.selectForUpdate(driverId);
         if (driver == null) throw new BusinessException(ErrorCode.DRIVER_NOT_FOUND);
+        if (status == DriverStatus.ONLINE_IDLE.getCode() && !Integer.valueOf(1).equals(driver.getVerifyStatus())) {
+            throw new BusinessException(ErrorCode.DRIVER_NOT_VERIFIED);
+        }
+        if (driver.getStatus() == DriverStatus.ASSIGNMENT_PENDING.getCode()
+                || driver.getStatus() == DriverStatus.BUSY.getCode()) {
+            throw new BusinessException(ErrorCode.ORDER_STATUS_ERROR, "先处理当前订单再切换在线状态");
+        }
         driver.setStatus(status);
         driverMapper.updateById(driver);
     }
 
     @Override
     public void updateLocation(Long driverId, BigDecimal lat, BigDecimal lng) {
-        Driver driver = driverMapper.selectById(driverId);
-        if (driver == null) return;
-        driver.setLat(lat);
-        driver.setLng(lng);
-        driverMapper.updateById(driver);
+        driverMapper.update(null, new LambdaUpdateWrapper<Driver>()
+                .eq(Driver::getId, driverId)
+                .set(Driver::getLat, lat)
+                .set(Driver::getLng, lng));
     }
 
     @Override
@@ -185,10 +214,10 @@ public class DriverServiceImpl implements DriverService {
 
     @Override
     public void verifyDriver(Long id, Integer verifyStatus) {
-        Driver driver = driverMapper.selectById(id);
-        if (driver == null) throw new BusinessException(ErrorCode.DRIVER_NOT_FOUND);
-        driver.setVerifyStatus(verifyStatus);
-        driverMapper.updateById(driver);
+        int updated = driverMapper.update(null, new LambdaUpdateWrapper<Driver>()
+                .eq(Driver::getId, id)
+                .set(Driver::getVerifyStatus, verifyStatus));
+        if (updated == 0) throw new BusinessException(ErrorCode.DRIVER_NOT_FOUND);
     }
 
     @Override

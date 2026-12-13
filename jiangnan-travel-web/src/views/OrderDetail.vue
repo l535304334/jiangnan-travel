@@ -16,14 +16,12 @@
       </div>
       <div class="info-row"><span>车型</span><span>{{ order.carTypeName || '快车' }}</span></div>
       <div class="info-row"><span>距离 / 时长</span><span>{{ (order.distance/1000).toFixed(1) }}km / {{ Math.round(order.duration/60) }}分钟</span></div>
-      <div class="info-row price"><span>费用合计</span><span class="price-value">¥{{ order.finalPrice }}</span></div>
+      <div class="info-row price"><span>参考费用</span><span class="price-value">¥{{ order.finalPrice }}</span></div>
       <div class="info-row" v-if="order.orderNo"><span>订单号</span><span class="order-no">{{ order.orderNo }}</span></div>
     </div>
 
     <div class="actions">
-      <el-button v-if="order && order.status === 4" type="primary" @click="handlePay">去支付</el-button>
-      <el-button v-if="order && order.status === 4" plain @click="handleInvoice">申请发票</el-button>
-      <el-button v-if="order && (order.status === 0 || order.status === 1)" type="danger" plain @click="handleCancel">取消订单</el-button>
+      <el-button v-if="canCancel" type="danger" plain @click="handleCancel">取消订单</el-button>
       <el-button v-if="order && order.status === 4" @click="handleReview">评价</el-button>
       <el-button v-if="order && (order.status === 4 || order.status === 5)" plain @click="handleReorder">再来一单</el-button>
     </div>
@@ -34,14 +32,14 @@
 import { ref, computed, onMounted, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api/order'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import AmapView from '@/components/AmapView.vue'
 
 const route = useRoute()
 const router = useRouter()
 const order = ref(null)
-const loading = ref(true)
-const selectedReason = ref('')
+// 与后端允许取消的待接单、已接单、已到达、历史已支付和已派单状态对应。
+const canCancel = computed(() => [0, 1, 2, 7, 9].includes(order.value?.status))
 
 const mapCenter = computed(() => {
   if (order.value?.startLng) return [order.value.startLng, order.value.startLat]
@@ -63,21 +61,19 @@ const mapPath = computed(() => {
 })
 const statusTagType = computed(() => {
   const s = order.value?.status
-  if (s === 0) return 'warning'; if (s === 1 || s === 2 || s === 3) return ''
-  if (s === 4) return 'success'; if (s === 5) return 'info'; return ''
+  if (s === 0) return 'warning'
+  if (s === 4) return 'success'
+  if (s === 5 || s === 8) return 'info'
+  return 'primary'
 })
 
 onMounted(async () => {
   try { const res = await orderApi.detail(route.params.id); order.value = res.data } catch (e) { ElMessage.error('加载失败') }
 })
 
-const handlePay = async () => {
-  router.push(`/payment/${order.value.id}`)
-}
-const handleInvoice = () => {
-  router.push({ path: '/invoice-apply', query: { orderId: order.value.id } })
-}
 const handleCancel = async () => {
+  let selectedReason = ''
+  let otherReason = ''
   const cancelReasons = [
     '行程有变，不需要了',
     '等待时间太长',
@@ -87,23 +83,24 @@ const handleCancel = async () => {
     '其他原因'
   ]
   try {
-    const { value } = await ElMessageBox({
+    await ElMessageBox({
       title: '取消订单',
       message: h('div', null, [
         h('div', { style: 'margin-bottom:12px;font-size:0.9rem;color:#666' }, '请选择取消原因：'),
         h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
-          cancelReasons.map(r => h('el-radio', {
-            value: r,
-            modelValue: null,
-            'onUpdate:modelValue': (v) => { selectedReason.value = v }
-          }, r))
+          cancelReasons.map(reason => h('label', [
+            h('input', {
+              type: 'radio', name: 'cancel-reason', value: reason,
+              onChange: () => { selectedReason = reason }
+            }),
+            reason
+          ]))
         ),
-        h('el-input', {
-          modelValue: null,
-          'onUpdate:modelValue': (v) => { if (selectedReason.value === '其他原因') selectedReason.value = v },
+        h('input', {
           placeholder: '请输入其他原因...',
-          style: 'margin-top:8px',
-          size: 'small'
+          maxlength: 100,
+          onInput: event => { otherReason = event.target.value.trim() },
+          style: 'margin-top:8px;width:100%;padding:8px'
         })
       ]),
       confirmButtonText: '确认取消',
@@ -112,7 +109,7 @@ const handleCancel = async () => {
       distinguishCancelAndClose: true,
       dangerouslyUseHTMLString: false
     })
-    const reason = selectedReason.value || '用户取消'
+    const reason = (selectedReason && selectedReason !== '其他原因' ? selectedReason : otherReason) || selectedReason || '用户取消'
     await orderApi.cancel(order.value.id, reason)
     ElMessage.success('订单已取消')
     order.value.status = 5
@@ -124,7 +121,10 @@ const handleCancel = async () => {
   }
 }
 const handleReview = () => router.push({ path: `/order/${order.value.id}/review` })
-const handleReorder = () => router.push({ path: '/order-create', query: { endAddress: order.value.endAddress } })
+const handleReorder = () => {
+  const { startAddress, startLat, startLng, endAddress, endLat, endLng } = order.value
+  return router.push({ path: '/order-create', query: { startAddress, startLat, startLng, endAddress, endLat, endLng } })
+}
 </script>
 
 <style scoped>

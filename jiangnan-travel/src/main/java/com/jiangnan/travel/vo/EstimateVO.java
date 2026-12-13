@@ -34,6 +34,7 @@ public class EstimateVO {
 
     @Schema(description = "车型名称", example = "经济型")
     private String carTypeName;
+    private Long carTypeId;
 
     @Schema(description = "阶梯计价明细", example = "null")
     private PriceDetailVO priceDetail;

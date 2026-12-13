@@ -17,5 +17,6 @@ public class Coupon extends BaseEntity {
     private BigDecimal threshold;
     private BigDecimal discount;
     private Integer validDays;
+    private Integer remainingStock;
     private Integer status;
 }

@@ -7,6 +7,7 @@ import com.jiangnan.travel.entity.BusLine;
 import com.jiangnan.travel.entity.Campaign;
 import com.jiangnan.travel.entity.VipLevel;
 import com.jiangnan.travel.service.*;
+import com.jiangnan.travel.dto.BusScheduleRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -260,9 +261,37 @@ public class AdminManageController {
     }
 
     @DeleteMapping("/bus-lines/{id}")
-    @Operation(summary = "删除班线", description = "删除班线")
+    @Operation(summary = "停运班线，保留历史班次与预订")
     public Result<?> deleteBusLine(@PathVariable Long id) {
         busLineService.adminDelete(id);
-        return Result.ok("删除成功");
+        return Result.ok("已停运");
+    }
+
+    @GetMapping("/bus/schedules")
+    @Operation(summary = "查询班线班次")
+    public Result<?> busSchedules(@RequestParam Long lineId) {
+        return Result.ok(busLineService.adminSchedules(lineId));
+    }
+
+    @PostMapping("/bus/schedules")
+    @Operation(summary = "新增班次")
+    @LogOperation("新增班次")
+    public Result<?> createSchedule(@Valid @RequestBody BusScheduleRequest request) {
+        return Result.ok(busLineService.adminSaveSchedule(null, request));
+    }
+
+    @PutMapping("/bus/schedules/{id}")
+    @Operation(summary = "更新班次，保留已占座位")
+    @LogOperation("更新班次")
+    public Result<?> updateSchedule(@PathVariable Long id, @Valid @RequestBody BusScheduleRequest request) {
+        return Result.ok(busLineService.adminSaveSchedule(id, request));
+    }
+
+    @DeleteMapping("/bus/schedules/{id}")
+    @Operation(summary = "停运班次，保留历史预订")
+    @LogOperation("停运班次")
+    public Result<?> retireSchedule(@PathVariable Long id) {
+        busLineService.adminRetireSchedule(id);
+        return Result.ok();
     }
 }

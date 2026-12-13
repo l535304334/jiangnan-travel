@@ -22,16 +22,16 @@ public class InvoiceVO {
     @Schema(description = "订单ID", example = "1")
     private Long orderId;
 
-    @Schema(description = "订单编号", example = "JN20240101001")
+    @Schema(description = "订单编号")
     private String orderNo;
 
-    @Schema(description = "发票编号", example = "INV20240101001")
+    @Schema(description = "发票编号")
     private String invoiceNo;
 
     @Schema(description = "发票抬头", example = "江南科技有限公司")
     private String title;
 
-    @Schema(description = "税号", example = "91360100309683294U")
+    @Schema(description = "税号")
     private String taxNo;
 
     @Schema(description = "发票金额", example = "35.68")

@@ -20,7 +20,7 @@ public class Bill extends BaseEntity {
     private Long userId;
     private Long driverId;
 
-    /** 里程费 = distance × unitPrice */
+    /** 起步费和里程费 */
     private BigDecimal distanceFee;
     /** 时长费 = duration × minutePrice */
     private BigDecimal durationFee;
@@ -28,8 +28,9 @@ public class Bill extends BaseEntity {
     private BigDecimal peakSurcharge;
     /** 优惠券抵扣 */
     private BigDecimal couponDiscount;
+    private BigDecimal vipDiscount;
     /** 过路费 */
     private BigDecimal tollFee;
-    /** 合计 = distanceFee + durationFee + peakSurcharge + tollFee - couponDiscount */
+    /** 参考费用合计 */
     private BigDecimal totalAmount;
 }

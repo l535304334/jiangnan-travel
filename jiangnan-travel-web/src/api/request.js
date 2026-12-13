@@ -1,18 +1,27 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { clearSession, sessions } from '@/stores/session'
+
+function requestRole(config) {
+  return Object.keys(sessions).find(role => config?.authTokenKey === sessions[role].tokenKey)
+    || (config?.url?.startsWith('/admin/') ? 'admin' : 'user')
+}
+
+const publicAuthPaths = new Set(['/user/login', '/user/login-password', '/user/send-code',
+  '/user/register', '/driver/login', '/admin/login', '/user/sms-status'])
+
 
 const request = axios.create({
   baseURL: '/api',
   timeout: 15000
 })
 
-// 请求拦截器：自动附加 JWT Token
+// 由角色头选择浏览器会话，记下发起请求时的会话标识。
 request.interceptors.request.use(
   config => {
-    const token = localStorage.getItem('token')
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
+    const role = requestRole(config)
+    config.headers['X-Jiangnan-Role'] = role
+    config.sentSession = publicAuthPaths.has(config.url) ? null : localStorage.getItem(sessions[role].tokenKey)
     return config
   },
   error => Promise.reject(error)
@@ -37,15 +46,18 @@ request.interceptors.response.use(
     }
     const status = error.response?.status
     if (status === 401) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('userInfo')
-      localStorage.removeItem('adminInfo')
-      // ponytail: window.location ensures full state reset on forced logout.
-      // Router-based redirect is smoother but may leave stale Pinia/composable state.
-      window.location.href = window.location.pathname.startsWith('/admin') ? '/admin/login' : '/login'
-      ElMessage.error('登录已过期，请重新登录')
+      const role = requestRole(error.config)
+      if (error.config?.sentSession && error.config.sentSession === localStorage.getItem(sessions[role].tokenKey)) {
+        clearSession(role)
+        const path = window.location.pathname
+        const currentRole = path.startsWith('/admin/') ? 'admin' : path.startsWith('/driver/') ? 'driver' : 'user'
+        if (role === currentRole && path !== '/login') window.location.assign(sessions[role].loginPath)
+        ElMessage.error('登录已过期，请重新登录')
+      } else {
+        ElMessage.error(error.response?.data?.message || '未登录或登录凭据无效')
+      }
     } else if (status === 403) {
-      ElMessage.error('权限不足')
+      ElMessage.error(error.response?.data?.message || '权限不足')
     } else if (status === 400) {
       ElMessage.error(error.response?.data?.message || '请求参数错误')
     } else if (status >= 500) {
@@ -56,5 +68,23 @@ request.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+export async function logoutSession(role) {
+  const { tokenKey } = sessions[role]
+  const token = localStorage.getItem(tokenKey)
+  if (!token) {
+    clearSession(role)
+    return true
+  }
+  try {
+    await request.post('/session/logout', null, { authTokenKey: tokenKey })
+  } catch (error) {
+    if (error.response?.status !== 401) throw error
+  }
+  const current = localStorage.getItem(tokenKey)
+  if (current && token !== current) return false
+  clearSession(role)
+  return true
+}
 
 export default request

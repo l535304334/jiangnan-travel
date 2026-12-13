@@ -18,9 +18,9 @@ public class DriverVO {
 
     @Schema(description = "司机ID", example = "1")
     private Long id;
-    @Schema(description = "真实姓名", example = "张三")
+    @Schema(description = "真实姓名")
     private String realName;
-    @Schema(description = "车牌号", example = "赣A·88888")
+    @Schema(description = "车牌号")
     private String carPlate;
     @Schema(description = "车型名称", example = "经济型")
     private String carTypeName;

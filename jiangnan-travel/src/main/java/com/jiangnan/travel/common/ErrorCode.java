@@ -9,6 +9,7 @@ public enum ErrorCode {
     SUCCESS(200, "操作成功"),
     BAD_REQUEST(400, "请求参数错误"),
     UNAUTHORIZED(401, "未登录或登录已过期"),
+    SERVICE_UNAVAILABLE(503, "服务暂不可用，请稍后重试"),
     FORBIDDEN(403, "无权限访问"),
     NOT_FOUND(404, "资源不存在"),
     INTERNAL_ERROR(500, "服务器内部错误"),
@@ -34,7 +35,7 @@ public enum ErrorCode {
     DRIVER_OFFLINE(3003, "司机已下线"),
 
     // 风控模块 4000-4999
-    RISK_ORDER_FREQUENCY(4001, "下单频率异常"),
+    RISK_ORDER_FREQUENCY(4001, "最近一小时内已取消五次，请稍后再下单"),
     RISK_CANCEL_RATE(4002, "取消率过高，暂时无法下单"),
     RISK_ACCOUNT_FROZEN(4003, "账号已被风控冻结"),
 
@@ -44,6 +45,7 @@ public enum ErrorCode {
 
     // 优惠券/活动模块 5100-5199
     COUPON_ALREADY_CLAIMED(5101, "已领取过该优惠券"),
+    COUPON_OUT_OF_STOCK(5102, "优惠券已领完"),
 
     // 支付模块 6000-6999
     PAY_FAILED(6001, "支付失败"),

@@ -10,6 +10,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -34,13 +35,15 @@ public class SecurityConfig {
                 // 若未来改用 httpOnly Cookie 存储 JWT，需重新启用 CSRF 保护。
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> {})
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // ============ 公开接口 ============
                         // 用户登录/注册/验证码
                         .requestMatchers("/api/user/register", "/api/user/login",
-                                "/api/user/login-password", "/api/user/send-code").permitAll()
+                                "/api/user/login-password", "/api/user/send-code", "/api/user/sms-status").permitAll()
                         // 司机登录/注册
-                        .requestMatchers("/api/driver/login", "/api/driver/register").permitAll()
+                        .requestMatchers("/api/driver/login").permitAll()
+                        .requestMatchers("/api/driver/register").hasRole("USER")
                         // 管理员登录
                         .requestMatchers("/api/admin/login").permitAll()
                         // 公共接口 + 文旅 + WebSocket
@@ -53,10 +56,9 @@ public class SecurityConfig {
                                 "/api/campaign/list", "/api/campaign/{id}", "/api/campaign/available-coupons",
                                 "/api/vip/levels", "/api/vip/benefits",
                                 "/api/order/estimate",
-                                "/api/bus-line/list",
-                                "/api/driver/order/nearby").permitAll()
-                        // 班线详情公开，购票需认证；注意顺序：purchase 必须在 {id} 之前
-                        .requestMatchers("/api/bus-line/purchase").authenticated()
+                                "/api/bus-line/list").permitAll()
+                        // 班线详情公开，预订要求乘客身份。
+                        .requestMatchers("/api/bus-line/plan", "/api/bus-line/reserve", "/api/bus-line/purchase", "/api/bus-line/reservations").hasRole("USER")
                         .requestMatchers("/api/bus-line/{id}").permitAll()
                         // Swagger/Knife4j
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html",
@@ -69,6 +71,7 @@ public class SecurityConfig {
                         // 管理员端 — 仅 ADMIN 角色
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 司机端 — 仅 DRIVER 角色（除 login/register 已在上面放行）
+                        .requestMatchers("/api/driver/*/release").hasRole("ADMIN")
                         .requestMatchers("/api/driver/**").hasRole("DRIVER")
                         // 用户端 — 仅 USER 角色（除 login/register/send-code 已在上面放行）
                         .requestMatchers("/api/user/**").hasRole("USER")
@@ -92,9 +95,6 @@ public class SecurityConfig {
                         .requestMatchers("/api/coupon/**").authenticated()
                         // VIP
                         .requestMatchers("/api/vip/**").authenticated()
-                        // 支付（回调公开，其余需认证）
-                        .requestMatchers("/api/payment/callback").permitAll()
-                        .requestMatchers("/api/payment/**").authenticated()
                         // 发票
                         .requestMatchers("/api/invoice/**").authenticated()
                         // 用户地址

@@ -4,8 +4,7 @@
 -- ============================================================
 
 -- 1. 账单表
-DROP TABLE IF EXISTS t_bill;
-CREATE TABLE t_bill (
+CREATE TABLE IF NOT EXISTS t_bill (
     id              BIGINT          PRIMARY KEY AUTO_INCREMENT  COMMENT '账单ID',
     order_id        BIGINT          NOT NULL                    COMMENT '订单ID',
     user_id         BIGINT          NOT NULL                    COMMENT '用户ID',

@@ -25,6 +25,14 @@ class UserAddressServiceTest {
     @Autowired
     private UserAddressService addressService;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.jiangnan.travel.service.SmsGateway smsGateway;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureSmsFixture() {
+        org.mockito.Mockito.when(smsGateway.available()).thenReturn(true);
+    }
+
     @Autowired
     private UserService userService;
 

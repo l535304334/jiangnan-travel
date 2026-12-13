@@ -25,7 +25,7 @@
           <template #default="{ row }">
             <el-button size="small" link @click="openSchedules(row)">班次</el-button>
             <el-button size="small" link @click="openForm(row)">编辑</el-button>
-            <el-button size="small" link type="danger" @click="handleDelete(row.id)">删除</el-button>
+            <el-button size="small" link type="danger" @click="handleDelete(row.id)">停运</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -76,8 +76,8 @@
       <el-table :data="schedules" stripe :border="false">
         <el-table-column label="发车" prop="departTime" width="80" />
         <el-table-column label="到达" prop="arriveTime" width="80" />
-        <el-table-column label="总票" prop="ticketCount" width="60" />
-        <el-table-column label="余票" prop="remaining" width="60" />
+        <el-table-column label="座位" prop="ticketCount" width="60" />
+        <el-table-column label="余位" prop="remaining" width="60" />
         <el-table-column label="状态" width="60">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{ row.status === 1 ? '运营' : '停运' }}</el-tag>
@@ -86,19 +86,18 @@
         <el-table-column label="操作" width="130">
           <template #default="{ row }">
             <el-button size="small" link @click="openScheduleForm(row)">编辑</el-button>
-            <el-button size="small" link type="danger" @click="deleteSchedule(row.id)">删除</el-button>
+            <el-button size="small" link type="danger" @click="deleteSchedule(row.id)">停运</el-button>
           </template>
         </el-table-column>
       </el-table>
     </el-dialog>
 
     <!-- 班次编辑弹窗 -->
-    <el-dialog v-model="schedFormVisible" :title="editingSched ? '编辑班次' : '新增班次'" width="400px">
+    <el-dialog v-model="schedFormVisible" :title="editingSched ? '编辑班次' : '新增班次'" width="min(400px, 94vw)">
       <el-form :model="schedForm" label-width="80px">
         <el-form-item label="发车时间"><el-time-picker v-model="schedForm.departTime" format="HH:mm" value-format="HH:mm:ss" placeholder="选择时间" /></el-form-item>
         <el-form-item label="到达时间"><el-time-picker v-model="schedForm.arriveTime" format="HH:mm" value-format="HH:mm:ss" placeholder="选择时间" /></el-form-item>
-        <el-form-item label="总票数"><el-input-number v-model="schedForm.ticketCount" :min="1" :max="200" /></el-form-item>
-        <el-form-item label="余票"><el-input-number v-model="schedForm.remaining" :min="0" :max="200" /></el-form-item>
+        <el-form-item label="座位总数"><el-input-number v-model="schedForm.ticketCount" :min="1" :max="200" /></el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="schedForm.status" :active-value="1" :inactive-value="0" active-text="运营" inactive-text="停运" />
         </el-form-item>
@@ -113,7 +112,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElCard, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTag, ElTimePicker } from 'element-plus'
 import { adminApi } from '@/api/admin'
 
 const loading = ref(true)
@@ -137,7 +136,7 @@ const currentLine = ref(null)
 const schedules = ref([])
 const schedFormVisible = ref(false)
 const editingSched = ref(null)
-const schedForm = ref({ lineId: 0, departTime: '', arriveTime: '', ticketCount: 45, remaining: 45, status: 1 })
+const schedForm = ref({ lineId: 0, departTime: '', arriveTime: '', ticketCount: 45, status: 1 })
 
 onMounted(() => load())
 
@@ -184,9 +183,9 @@ async function handleSubmit() {
 
 async function handleDelete(id) {
   try {
-    await ElMessageBox.confirm('确定删除该班线？', '提示')
+    await ElMessageBox.confirm('确定停运该班线？', '提示')
     await adminApi.deleteBusLine(id)
-    ElMessage.success('已删除')
+    ElMessage.success('已停运')
     await load()
   } catch {}
 }
@@ -204,10 +203,10 @@ function openScheduleForm(sched) {
   editingSched.value = sched
   if (sched) {
     schedForm.value = { lineId: currentLine.value.id, departTime: sched.departTime, arriveTime: sched.arriveTime,
-      ticketCount: sched.ticketCount, remaining: sched.remaining, status: sched.status ?? 1 }
+      ticketCount: sched.ticketCount, status: sched.status ?? 1 }
   } else {
     schedForm.value = { lineId: currentLine.value.id, departTime: '08:00:00', arriveTime: '10:00:00',
-      ticketCount: 45, remaining: 45, status: 1 }
+      ticketCount: 45, status: 1 }
   }
   schedFormVisible.value = true
 }
@@ -231,9 +230,9 @@ async function handleScheduleSubmit() {
 
 async function deleteSchedule(id) {
   try {
-    await ElMessageBox.confirm('确定删除该班次？', '提示')
+    await ElMessageBox.confirm('确定停运该班次？', '提示')
     await adminApi.deleteBusSchedule(id)
-    ElMessage.success('已删除')
+    ElMessage.success('已停运')
     const res = await adminApi.busSchedules(currentLine.value.id)
     schedules.value = res.data || []
   } catch {}

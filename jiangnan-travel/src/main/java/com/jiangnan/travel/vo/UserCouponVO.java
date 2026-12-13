@@ -28,6 +28,8 @@ public class UserCouponVO {
     @Schema(description = "状态 0=未使用 1=已使用", example = "0")
     private Integer status;
 
+    private boolean available;
+
     @Schema(description = "过期时间")
     private LocalDateTime expireTime;
 

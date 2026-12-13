@@ -32,8 +32,8 @@
         <div class="chat-input-bar">
           <el-input
             v-model="chatInput"
-            placeholder="问问AI..." size="small"
-            :disabled="streaming"
+            :placeholder="chatAvailable ? '问问 AI…' : 'AI 助手暂不可用'" size="small"
+            :disabled="streaming || !chatAvailable"
             @keyup.enter="sendChat"
           />
           <el-button type="primary" size="small" :loading="streaming"
@@ -96,7 +96,7 @@
 <script setup>
 import { ref, nextTick, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElEmpty, ElIcon, ElInput, ElMessage, ElTabPane, ElTabs, ElTag } from 'element-plus'
 import { ArrowRight, Promotion } from '@element-plus/icons-vue'
 import { aiApi } from '@/api/ai'
 import CdnAvatar from '@/components/CdnAvatar.vue'
@@ -110,6 +110,7 @@ const activeTab = ref('chat')
 const chatInput = ref('')
 const messages = ref([])
 const streaming = ref(false)
+const chatAvailable = ref(false)
 const streamingText = ref('')
 const chatRef = ref(null)
 let abortController = null
@@ -117,7 +118,7 @@ let sessionId = ref(null)
 
 function sendChat() {
   const msg = chatInput.value.trim()
-  if (!msg || streaming.value) return
+  if (!msg || streaming.value || !chatAvailable.value) return
   messages.value.push({ role: 'user', content: msg })
   chatInput.value = ''
   streaming.value = true
@@ -205,7 +206,8 @@ const goOrder = (dest) => {
   })
 }
 
-onMounted(() => {
+onMounted(async () => {
+  try { chatAvailable.value = (await aiApi.status()).data.available } catch { chatAvailable.value = false }
   loadRecommends()
   loadHotspots()
   loadQuotes()

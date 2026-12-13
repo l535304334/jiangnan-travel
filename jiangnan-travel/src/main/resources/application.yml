@@ -2,6 +2,8 @@ server:
   port: 8080
 
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   application:
     name: jiangnan-travel
 
@@ -89,3 +91,18 @@ logging:
   level:
     com.jiangnan.travel: debug
     org.springframework.security: info
+
+
+sms:
+  gateway:
+    url: ${SMS_GATEWAY_URL:}
+    token: ${SMS_GATEWAY_TOKEN:}
+
+admin:
+  bootstrap:
+    enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
+    username: ${ADMIN_BOOTSTRAP_USERNAME:}
+    password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+
+jiangnan-security:
+  trust-reverse-proxy: ${TRUST_REVERSE_PROXY:false}

@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiangnan.travel.entity.Notification;
+import com.jiangnan.travel.common.AfterCommit;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiangnan.travel.mapper.NotificationMapper;
 import com.jiangnan.travel.service.NotificationService;
 import com.jiangnan.travel.websocket.NotificationWebSocketServer;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationMapper notificationMapper;
+    private final ObjectMapper objectMapper;
 
     @Override
     @Transactional
@@ -31,15 +35,13 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setIsRead(0);
         notificationMapper.insert(notification);
 
-        // 通过 WebSocket 实时推送
-        String message = String.format(
-                "{\"id\":%d,\"type\":\"%s\",\"title\":\"%s\",\"content\":\"%s\",\"relatedId\":%d,\"createTime\":\"%s\"}",
-                notification.getId(), type, title, content,
-                relatedId != null ? relatedId : 0,
-                notification.getCreateTime() != null ? notification.getCreateTime() : ""
-        );
-        NotificationWebSocketServer.pushToUser(userId, message);
-        log.info("通知已发送 userId={} type={} title={}", userId, type, title);
+        AfterCommit.run(() -> {
+            try {
+                NotificationWebSocketServer.pushToUser(userId, objectMapper.writeValueAsString(notification));
+            } catch (JsonProcessingException e) {
+                log.warn("通知无法序列化 id={}", notification.getId());
+            }
+        });
     }
 
     @Override

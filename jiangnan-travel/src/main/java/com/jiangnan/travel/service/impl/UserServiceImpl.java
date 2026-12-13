@@ -9,6 +9,11 @@ import com.jiangnan.travel.dto.RegisterRequest;
 import com.jiangnan.travel.entity.User;
 import com.jiangnan.travel.mapper.UserMapper;
 import com.jiangnan.travel.security.JwtUtil;
+import com.jiangnan.travel.security.LoginAttemptLimiter;
+import com.jiangnan.travel.service.SmsGateway;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import java.security.SecureRandom;
+import java.util.List;
 import com.jiangnan.travel.service.UserService;
 import com.jiangnan.travel.vo.LoginVO;
 import lombok.RequiredArgsConstructor;
@@ -31,42 +36,56 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final StringRedisTemplate redisTemplate;
     private final CouponServiceImpl couponService;
+    private final SmsGateway smsGateway;
+    private final LoginAttemptLimiter loginAttempts;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final String SMS_PREFIX = "sms:code:";
     private static final String LOGIN_ATTEMPT_PREFIX = "login:attempt:";
     private static final long SMS_CODE_EXPIRE = 5; // 5分钟
-    private static final int MAX_LOGIN_ATTEMPTS = 5;
-    private static final long LOGIN_LOCKOUT_MINUTES = 15;
+    private static final DefaultRedisScript<Long> CONSUME_CODE = new DefaultRedisScript<>("""
+            local code = redis.call('GET', KEYS[1])
+            if not code then return 0 end
+            if code ~= ARGV[1] then
+                local n = redis.call('INCR', KEYS[2])
+                if n == 1 then redis.call('EXPIRE', KEYS[2], 300) end
+                if n >= 5 then redis.call('DEL', KEYS[1], KEYS[2]) end
+                return -1
+            end
+            redis.call('DEL', KEYS[1], KEYS[2])
+            return 1
+            """, Long.class);
+
+    @Override
+    public boolean smsAvailable() {
+        return smsGateway.available();
+    }
 
     @Override
     public void sendCode(String phone) {
-        // 检查是否频繁发送（60秒内只能发一次）
-        String rateLimitKey = SMS_PREFIX + "rate:" + phone;
-        if (Boolean.TRUE.equals(redisTemplate.hasKey(rateLimitKey))) {
-            throw new BusinessException(9002, "验证码发送过于频繁，请60秒后再试");
+        if (!smsAvailable()) {
+            throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "短信服务暂不可用");
         }
-        // 生成6位验证码
-        String code = String.valueOf((int) ((new java.security.SecureRandom().nextInt(900000) + 100000)));
-        // 存入Redis，5分钟有效
+        String rateKey = SMS_PREFIX + "rate:" + phone;
+        if (!Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(rateKey, "1", 60, TimeUnit.SECONDS))) {
+            throw new BusinessException(ErrorCode.RATE_LIMIT, "请60秒后再获取验证码");
+        }
+        String code = Integer.toString(RANDOM.nextInt(900000) + 100000);
+        smsGateway.send(phone, code);
+        redisTemplate.delete(SMS_PREFIX + "attempt:" + phone);
         redisTemplate.opsForValue().set(SMS_PREFIX + phone, code, SMS_CODE_EXPIRE, TimeUnit.MINUTES);
-        redisTemplate.opsForValue().set(rateLimitKey, "1", 60, TimeUnit.SECONDS);
-        // TODO: 接入真实短信服务，当前仅打印日志
-        // ponytail: never log verification codes — security risk (MEDIUM #17)
-        log.info("验证码已发送至: {}", phone.replaceAll("(\\d{3})\\d{4}(\\d{4})", "$1****$2"));
+    }
+
+    private void consumeCode(String phone, String suppliedCode) {
+        Long result = redisTemplate.execute(CONSUME_CODE,
+                List.of(SMS_PREFIX + phone, SMS_PREFIX + "attempt:" + phone), suppliedCode);
+        if (result == null || result == 0) throw new BusinessException(ErrorCode.SMS_CODE_EXPIRED);
+        if (result != 1) throw new BusinessException(ErrorCode.SMS_CODE_ERROR);
     }
 
     @Override
     public LoginVO login(LoginRequest request) {
-        // 验证码校验
-        String cachedCode = redisTemplate.opsForValue().get(SMS_PREFIX + request.getPhone());
-        if (cachedCode == null) {
-            throw new BusinessException(ErrorCode.SMS_CODE_EXPIRED);
-        }
-        if (!cachedCode.equals(request.getCode())) {
-            throw new BusinessException(ErrorCode.SMS_CODE_ERROR);
-        }
-        // 验证码用后即删
-        redisTemplate.delete(SMS_PREFIX + request.getPhone());
+        consumeCode(request.getPhone(), request.getCode());
 
         // 查找用户
         User user = userMapper.selectOne(
@@ -101,15 +120,12 @@ public class UserServiceImpl implements UserService {
     public LoginVO passwordLogin(com.jiangnan.travel.dto.PasswordLoginRequest request) {
         // 暴力破解防护：检查登录尝试次数
         String attemptKey = LOGIN_ATTEMPT_PREFIX + request.getPhone();
-        String attempts = redisTemplate.opsForValue().get(attemptKey);
-        if (attempts != null && Integer.parseInt(attempts) >= MAX_LOGIN_ATTEMPTS) {
-            throw new BusinessException(ErrorCode.RATE_LIMIT);
-        }
+        loginAttempts.check(attemptKey);
 
         User user = userMapper.selectOne(
                 new LambdaQueryWrapper<User>().eq(User::getPhone, request.getPhone()));
         if (user == null) {
-            incrementLoginAttempts(attemptKey);
+            loginAttempts.failed(attemptKey);
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         if (user.getStatus() == 0) {
@@ -119,11 +135,11 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ErrorCode.RISK_ACCOUNT_FROZEN);
         }
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            incrementLoginAttempts(attemptKey);
+            loginAttempts.failed(attemptKey);
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
         }
         // 登录成功，清除尝试计数
-        redisTemplate.delete(attemptKey);
+        loginAttempts.succeeded(attemptKey);
 
         user.setLastLoginTime(LocalDateTime.now());
         userMapper.updateById(user);
@@ -138,25 +154,10 @@ public class UserServiceImpl implements UserService {
                 .build();
     }
 
-    private void incrementLoginAttempts(String key) {
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1) {
-            redisTemplate.expire(key, LOGIN_LOCKOUT_MINUTES, TimeUnit.MINUTES);
-        }
-    }
-
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LoginVO register(RegisterRequest request) {
-        // 验证码校验
-        String cachedCode = redisTemplate.opsForValue().get(SMS_PREFIX + request.getPhone());
-        if (cachedCode == null) {
-            throw new BusinessException(ErrorCode.SMS_CODE_EXPIRED);
-        }
-        if (!cachedCode.equals(request.getCode())) {
-            throw new BusinessException(ErrorCode.SMS_CODE_ERROR);
-        }
-        redisTemplate.delete(SMS_PREFIX + request.getPhone());
+        consumeCode(request.getPhone(), request.getCode());
 
         // 检查手机号是否已注册
         Long count = userMapper.selectCount(

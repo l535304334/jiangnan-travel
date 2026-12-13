@@ -3,7 +3,7 @@
     <div class="today-stats">
       <div class="card-primary">
         <div class="earn-value">¥{{ today.earnings }}</div>
-        <div class="card-stat-label">今日收入</div>
+        <div class="card-stat-label">今日订单参考费用</div>
       </div>
       <el-row :gutter="10">
         <el-col :span="12">
@@ -27,7 +27,7 @@
         <span>订单数</span><strong>{{ week.orders }}</strong>
       </div>
       <div class="summary-row">
-        <span>总收入</span><strong>¥{{ week.earnings }}</strong>
+        <span>订单参考费用合计</span><strong>¥{{ week.earnings }}</strong>
       </div>
     </div>
 
@@ -38,7 +38,7 @@
           <div class="order-route">{{ o.startAddress }} → {{ o.endAddress }}</div>
           <div class="order-time">{{ o.createTime }}</div>
         </div>
-        <div class="order-amount">¥{{ o.finalPrice || o.price || '0' }}</div>
+        <div class="order-amount">参考费用 ¥{{ o.finalPrice ?? o.price ?? '0' }}</div>
       </div>
       <el-empty v-if="!recentOrders.length" description="暂无订单" />
     </div>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup>
+import { ElCol, ElEmpty, ElRow } from 'element-plus'
 import { reactive, ref, onMounted } from 'vue'
 import { driverApi } from '@/api/driver'
 
@@ -55,7 +56,7 @@ const recentOrders = ref([])
 
 const loadData = async () => {
   try {
-    // 今日收入统计
+    // 今日订单参考费用
     const earnRes = await driverApi.earning()
     if (earnRes.code === 200) {
       const data = earnRes.data
@@ -65,7 +66,7 @@ const loadData = async () => {
       today.onlineTime = mins >= 60 ? Math.floor(mins / 60) + 'h' + (mins % 60) + 'm' : mins + 'm'
     }
 
-    // 本周收入汇总
+    // 本周订单参考费用汇总
     const weekRes = await driverApi.weeklyEarning()
     if (weekRes.code === 200) {
       const data = weekRes.data

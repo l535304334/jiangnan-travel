@@ -13,24 +13,31 @@
     </div>
 
     <!-- 3. 地址输入区 -->
-    <div class="address-section app-card">
+    <div class="address-section app-card" @focusout="hideSuggestions">
       <div class="address-row">
         <el-icon :size="20" color="#2D8A6E"><Location /></el-icon>
-        <el-input v-model="startAddress" placeholder="你在哪里上车？输入地名" @focus="focusInput('start')" @blur="hideSuggestions" />
+        <el-input v-model="startAddress" placeholder="你在哪里上车？输入地名" @input="invalidatePoint('start')" @focus="focusInput('start')" />
       </div>
       <div class="address-row">
         <el-icon :size="20" color="#FF4D4F"><Aim /></el-icon>
-        <el-input v-model="endAddress" placeholder="你要去哪里？输入地名" @focus="focusInput('end')" @blur="hideSuggestions" />
+        <el-input v-model="endAddress" placeholder="你要去哪里？输入地名" @input="invalidatePoint('end')" @focus="focusInput('end')" />
       </div>
+      <details class="coordinate-inputs">
+        <summary>手动填坐标</summary>
+        <label>起点纬度<input v-model.number="startLat" type="number" step="any" min="-90" max="90" /></label>
+        <label>起点经度<input v-model.number="startLng" type="number" step="any" min="-180" max="180" /></label>
+        <label>终点纬度<input v-model.number="endLat" type="number" step="any" min="-90" max="90" /></label>
+        <label>终点经度<input v-model.number="endLng" type="number" step="any" min="-180" max="180" /></label>
+      </details>
       <div class="suggestions" v-if="showSuggestions && poiSuggestions.length > 0">
-        <div class="sug-item" v-for="(item, idx) in poiSuggestions" :key="idx"
-             @mousedown.prevent="selectLocation(activeField, item)">
+        <button type="button" class="sug-item" v-for="(item, idx) in poiSuggestions" :key="idx"
+             @mousedown.prevent @click="selectLocation(activeField, item)">
           <span>📍</span>
           <div class="sug-text">
             <div class="sug-name">{{ item.name }}</div>
             <div class="sug-addr">{{ item.address }}</div>
           </div>
-        </div>
+        </button>
         <div class="sug-hint" v-if="poiSearching">搜索中...</div>
       </div>
       <div class="map-hint" v-if="showSuggestions">提示：点击地图可快速定位</div>
@@ -40,7 +47,7 @@
     <div class="route-detail-card app-card" v-if="routePlan">
       <div class="rd-header">
         <el-icon :size="16"><MapLocation /></el-icon>
-        <span>路线详情 {{ tripType === 1 ? '(城际长途)' : '(市内短途)' }}</span>
+        <span>{{ routePlan.approximate ? '直线估算' : '路线详情' }} {{ tripType === 1 ? '(城际长途)' : '(市内短途)' }}</span>
       </div>
       <div class="rd-summary">
         <div class="rd-stat">
@@ -55,12 +62,12 @@
         <div class="rd-divider" />
         <div class="rd-stat">
           <span class="rd-stat-label">红绿灯</span>
-          <span class="rd-stat-value">{{ routePlan.trafficLightCount || 0 }} 个</span>
+          <span class="rd-stat-value">{{ routePlan.trafficLights || 0 }} 个</span>
         </div>
         <div class="rd-divider" v-if="tripType === 1" />
         <div class="rd-stat" v-if="tripType === 1">
           <span class="rd-stat-label">收费站</span>
-          <span class="rd-stat-value">{{ routePlan.tollCount || 0 }} 个</span>
+          <span class="rd-stat-value">{{ routePlan.tolls || 0 }} 个</span>
         </div>
       </div>
       <div class="rd-steps" v-if="routePlan.steps && routePlan.steps.length > 0">
@@ -80,7 +87,7 @@
       <h4 class="app-section-title">选择车型</h4>
       <div class="car-cards">
         <div class="car-card card-list-item" v-for="car in carTypes" :key="car.id"
-             :class="{ active: carTypeId === car.id }" @click="selectCar(car.id, car.name)">
+             :class="{ active: carTypeId === car.id }" @click="carTypeId = car.id">
           <div class="car-icon">{{ car.icon }}</div>
           <div class="car-name">{{ car.name }}</div>
           <div class="car-desc">{{ car.desc }}</div>
@@ -89,18 +96,21 @@
     </div>
 
     <!-- 6. 价格估算 -->
-    <div class="estimate-section app-card" v-if="estimate">
+    <div class="estimate-section app-card" v-if="detail">
       <div class="est-row"><span>预计距离</span><strong>{{ (estimate.distance/1000).toFixed(1) }} km</strong></div>
       <div class="est-row"><span>预计时长</span><strong>{{ Math.round(estimate.duration/60) }} 分钟</strong></div>
-      <div class="est-row" v-if="estimate.baseFare"><span>起步价</span><strong>¥{{ estimate.baseFare }}</strong></div>
-      <div class="est-row" v-if="estimate.distanceFee"><span>里程费</span><strong>¥{{ estimate.distanceFee }}</strong></div>
-      <div class="est-row" v-if="estimate.durationFee"><span>时长费</span><strong>¥{{ estimate.durationFee }}</strong></div>
-      <div class="est-row" v-if="estimate.tollFee"><span>路桥费</span><strong>¥{{ estimate.tollFee }}</strong></div>
+      <div class="est-row"><span>起步价</span><strong>¥{{ detail.basePrice.toFixed(2) }}</strong></div>
+      <div class="est-row"><span>里程费</span><strong>¥{{ (detail.midPrice + detail.longPrice + detail.superLongPrice).toFixed(2) }}</strong></div>
+      <div class="est-row"><span>时长费</span><strong>¥{{ detail.timeFee.toFixed(2) }}</strong></div>
+      <div class="est-row" v-if="detail.surgePrice"><span>动态加价</span><strong>¥{{ detail.surgePrice.toFixed(2) }}</strong></div>
+      <div class="est-row" v-if="detail.tollFee"><span>路桥费</span><strong>¥{{ detail.tollFee.toFixed(2) }}</strong></div>
+      <div class="est-row" v-if="detail.vipDiscountAmount"><span>会员优惠</span><strong>−¥{{ detail.vipDiscountAmount.toFixed(2) }}</strong></div>
 
       <!-- 优惠券选择 -->
       <div class="est-row coupon-row" @click="handleSelectCoupon">
         <span>优惠券</span>
-        <strong v-if="selectedCoupon" class="coupon-discount">-¥{{ selectedCoupon.discount }}</strong>
+        <strong v-if="detail.couponDiscount" class="coupon-discount">−¥{{ detail.couponDiscount.toFixed(2) }}</strong>
+        <strong v-else-if="selectedCoupon">本单不可用，请移除或更换</strong>
         <strong v-else class="coupon-select">选择优惠券 ›</strong>
       </div>
       <div class="est-row" v-if="selectedCoupon">
@@ -108,7 +118,7 @@
         <el-tag size="small" type="warning" @click.stop="removeCoupon" style="cursor:pointer">移除</el-tag>
       </div>
 
-      <div class="est-price"><span>{{ carTypeName }}</span><strong>¥{{ estimate.estimateTotal }}</strong></div>
+      <div class="est-price"><span>{{ estimate.carTypeName }}参考价</span><strong>¥{{ estimate.estimateTotal.toFixed(2) }}</strong></div>
     </div>
 
     <!-- 优惠券选择弹窗 -->
@@ -135,17 +145,22 @@
       </div>
     </el-dialog>
 
+    <p v-if="routeLoading" role="status">正在估算路线…</p>
+    <p v-else-if="routeFailed" role="status">路线估算失败。<button type="button" @click="fetchRoutePlan">重试</button></p>
+    <p v-else-if="!routePlan?.distance">请搜索并选中起终点，或手动填写坐标。</p>
+    <p v-else-if="estimateFailed" role="status">报价失败。<button type="button" @click="fetchEstimate">重新报价</button></p>
+    <p v-else-if="!detail" role="status">正在计算参考价…</p>
     <!-- 7. 下单按钮 -->
-    <el-button type="primary" size="large" class="submit-btn" :loading="loading" @click="handleCreate">
-      立即下单
+    <el-button type="primary" size="large" class="submit-btn" :loading="loading" :disabled="!pendingRequest && !canSubmit" @click="handleCreate">
+      {{ pendingRequest ? '重试原订单' : '立即下单' }}
     </el-button>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElDialog, ElEmpty, ElIcon, ElInput, ElMessage, ElTag } from 'element-plus'
 import { Location, Aim, MapLocation } from '@element-plus/icons-vue'
 import { orderApi } from '@/api/order'
 import { couponApi } from '@/api/coupon'
@@ -161,18 +176,31 @@ const tripType = ref(0) // 0=短途, 1=长途
 // 起终点
 const startAddress = ref('')
 const endAddress = ref('')
-const startLat = ref(28.6842)
-const startLng = ref(115.8759)
-const endLat = ref(28.6842)
-const endLng = ref(115.8759)
+const startLat = ref(null)
+const startLng = ref(null)
+const endLat = ref(null)
+const endLng = ref(null)
 
 // 路线规划
 const routePlan = ref(null)
 const routeLoading = ref(false)
+const routeFailed = ref(false)
+const routeReady = computed(() => Number.isFinite(startLat.value) && Math.abs(startLat.value) <= 90
+  && Number.isFinite(endLat.value) && Math.abs(endLat.value) <= 90
+  && Number.isFinite(startLng.value) && Math.abs(startLng.value) <= 180
+  && Number.isFinite(endLng.value) && Math.abs(endLng.value) <= 180)
+let routeRequest = 0
+let estimateRequest = 0
+let selectionRequest = 0
+function invalidatePoint(field) {
+  selectionRequest++
+  const [lat, lng] = field === 'start' ? [startLat, startLng] : [endLat, endLng]
+  lat.value = null
+  lng.value = null
+}
 
 // 车型
 const carTypeId = ref(1)
-const carTypeName = ref('快车')
 
 // 搜索建议
 const showSuggestions = ref(false)
@@ -180,12 +208,15 @@ const activeField = ref('')
 
 // 价格估算
 const estimate = ref(null)
-const estimateLoading = ref(false)
+const detail = computed(() => estimate.value?.priceDetail)
+const estimateFailed = ref(false)
 const debounceTimer = ref(null)
 const loading = ref(false)
 
 // 优惠券
 const selectedCoupon = ref(null)
+const canSubmit = computed(() => !routeLoading.value && routePlan.value?.distance > 0 &&
+  !!detail.value && (!selectedCoupon.value || detail.value.couponDiscount > 0))
 const showCouponDialog = ref(false)
 const availableCoupons = ref([])
 
@@ -195,6 +226,7 @@ let poiSearchTimer = null
 
 // 地图点击选点
 const onMapClick = (pos) => {
+  selectionRequest++
   if (!activeField.value) { ElMessage.info('请先在输入框中点击选择起点或终点'); return }
   if (activeField.value === 'start') {
     startLat.value = pos.lat
@@ -206,11 +238,11 @@ const onMapClick = (pos) => {
 }
 
 // 地图相关
-const mapCenter = computed(() => [startLng.value, startLat.value])
+const mapCenter = computed(() => [startLng.value ?? 115.8759, startLat.value ?? 28.6842])
 const mapMarkers = computed(() => [
   { lng: startLng.value, lat: startLat.value, title: startAddress.value || '起点' },
   { lng: endLng.value, lat: endLat.value, title: endAddress.value || '终点' }
-])
+].filter(marker => Number.isFinite(marker.lat) && Number.isFinite(marker.lng)))
 const mapPath = computed(() => routePlan.value?.path || [])
 
 // 从首页跳转过来时带参
@@ -220,8 +252,12 @@ onMounted(() => {
     tripType.value = parseInt(route.query.tripType)
     if (tripType.value === 1) {
       carTypeId.value = 4
-      carTypeName.value = '城际快车'
     }
+  }
+  if (route.query.startAddress) {
+    startAddress.value = route.query.startAddress
+    startLat.value = Number(route.query.startLat)
+    startLng.value = Number(route.query.startLng)
   }
   if (route.query.endAddress) {
     endAddress.value = route.query.endAddress
@@ -234,7 +270,8 @@ onMounted(() => {
 const onAddressInput = () => {
   const val = activeField.value === 'start' ? startAddress.value : endAddress.value
   clearTimeout(poiSearchTimer)
-  if (!val || val.trim().length < 1) { clearPoi(); return }
+  clearPoi()
+  if (!val || val.trim().length < 1) return
   poiSearchTimer = setTimeout(() => poiSearch(val), 300)
 }
 
@@ -243,39 +280,41 @@ watch(startAddress, () => { if (activeField.value === 'start') onAddressInput() 
 watch(endAddress, () => { if (activeField.value === 'end') onAddressInput() })
 
 // 当地址坐标变化时自动规划路线
-watch([startLat, startLng, endLat, endLng], async () => {
-  if (startLat.value && endLat.value && startAddress.value && endAddress.value) {
-    await fetchRoutePlan()
-  }
-}, { deep: true })
+watch([startLat, startLng, endLat, endLng, startAddress, endAddress], fetchRoutePlan)
 
-// 调用路线规划API
-const fetchRoutePlan = async () => {
+async function fetchRoutePlan() {
+  const requestId = ++routeRequest
+  estimateRequest++
+  estimateFailed.value = false
+  routePlan.value = null
+  estimate.value = null
+  routeFailed.value = false
+  if (!routeReady.value || !startAddress.value.trim() || !endAddress.value.trim()) {
+    routeLoading.value = false
+    return
+  }
   routeLoading.value = true
   try {
     const res = await orderApi.routePlan(startLng.value, startLat.value, endLng.value, endLat.value)
-    if (res.code === 200) {
+    if (requestId === routeRequest && res.code === 200) {
       routePlan.value = res.data
       // 根据实际路线距离自动判断行程类型
-      tripType.value = res.data.distance > 50000 ? 1 : 0
+      tripType.value = res.data.distance >= 50000 ? 1 : 0
       // 自动切换对应车型
       if (tripType.value === 1 && carTypeId.value < 4) {
         carTypeId.value = 4
-        carTypeName.value = '城际快车'
       } else if (tripType.value === 0 && carTypeId.value >= 4) {
         carTypeId.value = 1
-        carTypeName.value = '快车'
       }
       if (tripType.value === 1) {
         ElMessage.info(`距离 ${(res.data.distance/1000).toFixed(0)}km，已自动切换为城际长途模式`)
       }
     }
-  } catch (e) {
-    console.warn('路线规划失败，使用直线估算', e)
-    // 无路线数据时无法判断距离，回退为市内短途
-    tripType.value = 0
+  } catch {
+    if (requestId === routeRequest) routeFailed.value = true
+  } finally {
+    if (requestId === routeRequest) routeLoading.value = false
   }
-  routeLoading.value = false
 }
 
 // POI 搜索建议
@@ -284,23 +323,29 @@ const focusInput = (field) => {
   showSuggestions.value = true
   onAddressInput()
 }
-const hideSuggestions = () => {
-  setTimeout(() => { showSuggestions.value = false }, 200)
+const hideSuggestions = event => {
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    clearTimeout(poiSearchTimer)
+    clearPoi()
+    showSuggestions.value = false
+  }
 }
 const selectLocation = async (field, item) => {
-  if (!item.lat || !item.lng) {
+  const requestId = ++selectionRequest
+  if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) {
     // AutoComplete 可能没有坐标，用 PlaceSearch 补查
     const poi = await getPoiLocation(item.name)
+    if (requestId !== selectionRequest) return
     if (poi) { item.lat = poi.lat; item.lng = poi.lng; item.address = poi.address || item.address }
   }
   if (field === 'start') {
     startAddress.value = item.name
-    if (item.lat) startLat.value = item.lat
-    if (item.lng) startLng.value = item.lng
+    startLat.value = Number.isFinite(item.lat) ? item.lat : null
+    startLng.value = Number.isFinite(item.lng) ? item.lng : null
   } else {
     endAddress.value = item.name
-    if (item.lat) endLat.value = item.lat
-    if (item.lng) endLng.value = item.lng
+    endLat.value = Number.isFinite(item.lat) ? item.lat : null
+    endLng.value = Number.isFinite(item.lng) ? item.lng : null
   }
   showSuggestions.value = false
   clearPoi()
@@ -318,26 +363,73 @@ const longCars = computed(() => [
 ])
 const carTypes = computed(() => tripType.value === 0 ? shortCars.value : longCars.value)
 
-const selectCar = (id, name) => {
-  carTypeId.value = id
-  carTypeName.value = name
-}
-
 // 价格估算
-watch([startAddress, endAddress, carTypeId, routePlan], () => {
+watch([carTypeId, routePlan, selectedCoupon], () => {
+  estimateRequest++
+  estimate.value = null
+  estimateFailed.value = false
   clearTimeout(debounceTimer.value)
-  debounceTimer.value = setTimeout(() => {
-    if (!startAddress.value || !endAddress.value) return
-    fetchEstimate()
-  }, 600)
-}, { immediate: false })
+  if (routePlan.value?.distance) debounceTimer.value = setTimeout(fetchEstimate, 200)
+})
 
 const fetchEstimate = async () => {
-  const dist = routePlan.value?.distance || 5000
-  const dur = routePlan.value?.duration || 600
-  estimateLoading.value = true
+  if (!routePlan.value?.distance) return
+  const requestId = ++estimateRequest
+  const { distance, duration } = routePlan.value
+  estimateFailed.value = false
   try {
     const res = await orderApi.estimate({
+      startAddress: startAddress.value,
+      startLat: startLat.value,
+      startLng: startLng.value,
+      endAddress: endAddress.value,
+      endLat: endLat.value,
+      endLng: endLng.value,
+      distance,
+      duration,
+      carTypeId: carTypeId.value,
+      tripType: tripType.value,
+      couponId: selectedCoupon.value?.id || null
+    })
+    if (requestId !== estimateRequest) return
+    estimate.value = res.data
+    estimateFailed.value = !detail.value
+  } catch {
+    if (requestId === estimateRequest) estimateFailed.value = true
+  }
+}
+
+// 优惠券
+const handleSelectCoupon = async () => {
+  try {
+    const res = await couponApi.myCoupons()
+    // 筛选未使用且未过期的优惠券
+    availableCoupons.value = (res.data || []).filter(c => c.available && c.discount > 0 && c.threshold <= detail.value?.subtotal)
+    showCouponDialog.value = true
+  } catch {
+    showCouponDialog.value = false
+  }
+}
+
+const selectCoupon = (item) => {
+  selectedCoupon.value = item
+  showCouponDialog.value = false
+}
+
+const removeCoupon = () => {
+  selectedCoupon.value = null
+}
+
+// 下单
+const pendingRequest = ref(null)
+const handleCreate = async () => {
+  if (loading.value || (routeLoading.value && !pendingRequest.value)) return
+  if (!pendingRequest.value && !canSubmit.value) return
+  loading.value = true
+  try {
+    const dist = routePlan.value?.distance
+    const dur = routePlan.value?.duration
+    const payload = {
       startAddress: startAddress.value,
       startLat: startLat.value,
       startLng: startLng.value,
@@ -349,74 +441,37 @@ const fetchEstimate = async () => {
       carTypeId: carTypeId.value,
       tripType: tripType.value,
       couponId: selectedCoupon.value?.id || null
-    })
-    if (res.code === 200) estimate.value = res.data
-  } catch (e) {
-    console.warn('价格估算失败')
-  }
-  estimateLoading.value = false
-}
-
-const debouncedEstimate = () => {
-  clearTimeout(debounceTimer.value)
-  debounceTimer.value = setTimeout(() => {
-    if (!startAddress.value || !endAddress.value) return
-    fetchEstimate()
-  }, 100)
-}
-
-// 优惠券
-const handleSelectCoupon = async () => {
-  try {
-    const res = await couponApi.myCoupons()
-    // 筛选未使用且未过期的优惠券
-    availableCoupons.value = (res.data || []).filter(c => c.status === 0 && c.discount > 0)
-  } catch { /* ignore */ }
-  showCouponDialog.value = true
-}
-
-const selectCoupon = (item) => {
-  selectedCoupon.value = item
-  showCouponDialog.value = false
-  // 选中优惠券后重新估算价格
-  debouncedEstimate()
-}
-
-const removeCoupon = () => {
-  selectedCoupon.value = null
-  debouncedEstimate()
-}
-
-// 下单
-const handleCreate = async () => {
-  if (!startAddress.value || !endAddress.value) { ElMessage.warning('请填写起终点'); return }
-  loading.value = true
-  try {
-    const dist = routePlan.value?.distance || 5000
-    const dur = routePlan.value?.duration || 600
-    const res = await orderApi.create({
-      startAddress: startAddress.value,
-      startLat: startLat.value,
-      startLng: startLng.value,
-      endAddress: endAddress.value,
-      endLat: endLat.value,
-      endLng: endLng.value,
-      distance: dist,
-      duration: dur,
-      carTypeId: carTypeId.value,
-      tripType: tripType.value,
-      couponId: selectedCoupon.value?.id || null,
-      idempotentKey: (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    })
+    }
+    if (!pendingRequest.value) {
+      pendingRequest.value = {
+        ...payload,
+        idempotentKey: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      }
+    }
+    const res = await orderApi.create(pendingRequest.value)
     if (res.code === 200) {
+      pendingRequest.value = null
       ElMessage.success('下单成功')
       router.push(`/order/${res.data.id}`)
     }
   } catch (e) {
-    ElMessage.error('下单失败')
+    const status = e.response?.status
+    if (status >= 400 && status < 500) {
+      pendingRequest.value = null
+    } else {
+      ElMessage.warning('提交结果待确认，再次提交会重试原订单')
+    }
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
+onUnmounted(() => {
+  routeRequest++
+  estimateRequest++
+  selectionRequest++
+  clearTimeout(debounceTimer.value)
+  clearTimeout(poiSearchTimer)
+})
 </script>
 
 <style scoped>
@@ -428,6 +483,11 @@ const handleCreate = async () => {
 .map-area {
   margin: -12px -16px 12px;
 }
+
+.coordinate-inputs { margin: 8px 0; }
+.coordinate-inputs label { display: inline-flex; flex-direction: column; margin: 4px; width: 45%; }
+.coordinate-inputs input { width: 100%; }
+.sug-item { border: none; background: transparent; text-align: left; width: 100%; color: inherit; }
 
 /* 地址输入区 */
 .address-section {

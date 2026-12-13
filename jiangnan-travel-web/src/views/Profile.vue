@@ -78,7 +78,7 @@
         <el-icon><ArrowRight /></el-icon>
       </div>
       <div class="menu-item" @click="handleAbout">
-        <span>关于我们</span>
+        <span>关于江南出行</span>
         <el-icon><ArrowRight /></el-icon>
       </div>
     </div>
@@ -91,9 +91,10 @@
 import { ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { Edit, ArrowRight } from '@element-plus/icons-vue'
+import { logoutSession } from '@/api/request'
 import { useUserStore } from '@/stores/user'
 import { userApi } from '@/api/user'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElDialog, ElForm, ElFormItem, ElIcon, ElInput, ElMessage, ElTag } from 'element-plus'
 import CdnAvatar from '@/components/CdnAvatar.vue'
 import { getAvatarUrl } from '@/utils/imageCDN'
 
@@ -143,9 +144,14 @@ const handleAbout = () => {
   router.push('/about-company')
 }
 
-const handleLogout = () => {
-  userStore.logout()
-  router.push('/login')
+const handleLogout = async () => {
+  try {
+    if (!await logoutSession('user')) return
+    userStore.reset()
+    await router.push('/login')
+  } catch {
+    // 请求拦截器已显示退出失败。
+  }
 }
 </script>
 

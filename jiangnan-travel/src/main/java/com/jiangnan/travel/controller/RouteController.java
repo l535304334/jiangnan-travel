@@ -1,6 +1,8 @@
 package com.jiangnan.travel.controller;
 
 import com.jiangnan.travel.common.Result;
+import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.common.ErrorCode;
 import com.jiangnan.travel.service.AmapRouteService;
 import com.jiangnan.travel.vo.RoutePlanVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,6 +25,14 @@ public class RouteController {
             @RequestParam double originLat,
             @RequestParam double destLng,
             @RequestParam double destLat) {
+        if (!within(originLng, 180) || !within(destLng, 180)
+                || !within(originLat, 90) || !within(destLat, 90)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "坐标不在有效范围内");
+        }
         return Result.ok(amapRouteService.planRoute(originLng, originLat, destLng, destLat));
+    }
+
+    private boolean within(double value, double limit) {
+        return Double.isFinite(value) && Math.abs(value) <= limit;
     }
 }

@@ -1,5 +1,6 @@
 package com.jiangnan.travel.websocket;
 
+import com.jiangnan.travel.security.BrowserSession;
 import jakarta.websocket.HandshakeResponse;
 import jakarta.websocket.server.HandshakeRequest;
 import jakarta.websocket.server.ServerEndpointConfig;
@@ -17,18 +18,31 @@ public class JwtCookieConfigurator extends ServerEndpointConfig.Configurator {
     @Override
     public void modifyHandshake(ServerEndpointConfig sec, HandshakeRequest request, HandshakeResponse response) {
         Map<String, List<String>> headers = request.getHeaders();
-        List<String> cookies = headers.get("cookie");
+        sec.getUserProperties().remove(TOKEN_PROPERTY);
+        String origin = firstHeader(headers, "origin");
+        String host = firstHeader(headers, "host");
+        if (origin != null && (host == null || (!origin.equalsIgnoreCase("http://" + host)
+                && !origin.equalsIgnoreCase("https://" + host)))) return;
+        List<String> cookies = headers.entrySet().stream()
+                .filter(header -> "cookie".equalsIgnoreCase(header.getKey()))
+                .map(Map.Entry::getValue).findFirst().orElse(null);
+        String cookieName = BrowserSession.cookieName("/ws/driver-location".equals(sec.getPath()) ? "driver" : "user");
         if (cookies != null) {
             for (String cookie : cookies) {
                 for (String pair : cookie.split(";\\s*")) {
                     String[] kv = pair.split("=", 2);
-                    if (kv.length == 2 && "token".equals(kv[0].trim())) {
+                    if (kv.length == 2 && cookieName.equals(kv[0].trim())) {
                         sec.getUserProperties().put(TOKEN_PROPERTY, kv[1].trim());
                         return;
                     }
                 }
             }
         }
+    }
+
+    private String firstHeader(Map<String, List<String>> headers, String name) {
+        return headers.entrySet().stream().filter(entry -> name.equalsIgnoreCase(entry.getKey()))
+                .flatMap(entry -> entry.getValue().stream()).findFirst().orElse(null);
     }
 
     /** 从 session 中取出握手时存入的 JWT */

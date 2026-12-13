@@ -5,6 +5,7 @@
         <h2>江南出行</h2>
         <p>注册账号</p>
       </div>
+      <p v-if="!smsAvailable">短信服务暂不可用，暂时无法注册新账号。</p>
       <el-form :model="form" :rules="rules" ref="formRef" size="large">
         <el-form-item prop="phone">
           <el-input v-model="form.phone" placeholder="请输入手机号" :prefix-icon="Phone" />
@@ -12,7 +13,7 @@
         <el-form-item prop="code">
           <el-input v-model="form.code" placeholder="请输入验证码" :prefix-icon="Lock">
             <template #append>
-              <el-button :disabled="countdown > 0" @click="sendCode" class="code-btn btn-text">
+              <el-button :disabled="!smsAvailable || countdown > 0 || sending" @click="sendCode" class="code-btn btn-text">
                 {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
               </el-button>
             </template>
@@ -22,7 +23,7 @@
           <el-input v-model="form.password" type="password" placeholder="请设置密码" :prefix-icon="Lock" show-password />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" class="login-btn" :loading="loading" @click="handleRegister">
+          <el-button type="primary" class="login-btn" :disabled="!smsAvailable" :loading="loading" @click="handleRegister">
             注 册
           </el-button>
         </el-form-item>
@@ -41,7 +42,7 @@ import { Phone, Lock } from '@element-plus/icons-vue'
 import { userApi } from '@/api/user'
 import { useUserStore } from '@/stores/user'
 import { useSmsCode } from '@/composables/useSmsCode'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -56,7 +57,7 @@ const formRef = ref(null)
 const form = reactive({ phone: '', code: '', password: '' })
 
 // 统一短信验证码 composable（使用 el-form 字段校验）
-const { sendCode, countdown } = useSmsCode(
+const { sendCode, countdown, sending, available: smsAvailable } = useSmsCode(
   () => form.phone,
   { formRef }
 )
@@ -82,8 +83,7 @@ const handleRegister = async () => {
         code: form.code,
         password: form.password
       })
-      userStore.setToken(res.data.token)
-      userStore.setUserInfo(res.data.userInfo)
+      userStore.setSession(res.data)
       ElMessage.success('注册成功')
       router.push('/home')
     })

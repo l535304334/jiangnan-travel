@@ -39,7 +39,8 @@
 import { reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElIcon, ElMessage, ElMessageBox } from 'element-plus'
+import { logoutSession } from '@/api/request'
 import { driverApi } from '@/api/driver'
 import CdnAvatar from '@/components/CdnAvatar.vue'
 
@@ -82,12 +83,13 @@ const handleMenu = (m) => {
 }
 
 const handleLogout = async () => {
-  await ElMessageBox.confirm('确定要退出吗？', '提示', { type: 'warning' })
-  localStorage.removeItem('token')
-  localStorage.removeItem('driverInfo')
-  router.push('/driver/login')
+  try {
+    if (!await logoutSession('driver')) return
+    await router.push('/driver/login')
+  } catch {
+    // 请求拦截器已显示退出失败。
+  }
 }
-
 onMounted(loadProfile)
 </script>
 

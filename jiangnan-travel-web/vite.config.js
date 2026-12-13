@@ -2,6 +2,12 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
+const apiBase = process.env.JIANGNAN_API_BASE || 'http://localhost:8080'
+const proxy = {
+  '/api': { target: apiBase },
+  '/ws': { target: apiBase, ws: true }
+}
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -9,26 +15,11 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url))
     }
   },
-  build: {
-    chunkSizeWarningLimit: 1500,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'echarts-vendor': ['echarts'],
-          'element-plus-vendor': ['element-plus', '@element-plus/icons-vue']
-        }
-      }
-    }
-  },
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true
-      }
-    }
+    proxy
   },
+  preview: { proxy },
   test: {
     environment: 'jsdom',
     globals: true

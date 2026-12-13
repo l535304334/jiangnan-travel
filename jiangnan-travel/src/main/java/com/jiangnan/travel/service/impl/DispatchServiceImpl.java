@@ -34,6 +34,7 @@ public class DispatchServiceImpl implements DispatchService {
         List<Driver> candidates = driverMapper.selectList(
                 new LambdaQueryWrapper<Driver>()
                         .eq(Driver::getStatus, 1)
+                        .eq(Driver::getVerifyStatus, 1)
                         .ge(Driver::getLat, order.getStartLat().subtract(BigDecimal.valueOf(radius)))
                         .le(Driver::getLat, order.getStartLat().add(BigDecimal.valueOf(radius)))
                         .ge(Driver::getLng, order.getStartLng().subtract(BigDecimal.valueOf(radius)))
@@ -58,6 +59,7 @@ public class DispatchServiceImpl implements DispatchService {
         List<Driver> candidates = driverMapper.selectList(
                 new LambdaQueryWrapper<Driver>()
                         .eq(Driver::getStatus, 1)
+                        .eq(Driver::getVerifyStatus, 1)
                         .ge(Driver::getLat, order.getStartLat().subtract(BigDecimal.valueOf(radius)))
                         .le(Driver::getLat, order.getStartLat().add(BigDecimal.valueOf(radius)))
                         .ge(Driver::getLng, order.getStartLng().subtract(BigDecimal.valueOf(radius)))

@@ -6,8 +6,5 @@ export const vipApi = {
   },
   myVip() {
     return request.get('/vip/my')
-  },
-  purchase(levelId, feeType) {
-    return request.post('/vip/purchase', { levelId, feeType })
   }
 }

@@ -10,9 +10,9 @@ import java.util.Map;
 
 public interface DriverService {
 
-    LoginVO login(String phone);
+    LoginVO login(String phone, String password);
 
-    void register(DriverRegisterRequest request);
+    void register(Long userId, DriverRegisterRequest request);
 
     void updateStatus(Long driverId, Integer status);
 

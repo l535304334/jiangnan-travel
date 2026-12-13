@@ -1,51 +1,47 @@
 package com.jiangnan.travel.security;
 
+import com.jiangnan.travel.common.BusinessException;
+import com.jiangnan.travel.common.ErrorCode;
+import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 
-/**
- * JWT 黑名单 — 基于 Redis。
- * 登出/改密后，将 token 加入黑名单（TTL = token 剩余有效期），
- * 在 Filter 和 WebSocket onOpen 中校验时先查黑名单。
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class TokenBlacklistService {
-
-    private static final String PREFIX = "blacklist:token:";
+    private static final String PREFIX = "blacklist:jwt:jti:";
     private final StringRedisTemplate redisTemplate;
     private final JwtUtil jwtUtil;
 
-    /** 将 token 加入黑名单，TTL 等于其剩余有效期 */
     public void blacklist(String token) {
+        Claims claims = jwtUtil.parseToken(token);
+        long remaining = claims.getExpiration().getTime() - System.currentTimeMillis();
+        if (remaining <= 0 || claims.getId() == null) return;
         try {
-            long remaining = jwtUtil.getRemainingMs(token);
-            if (remaining <= 0) return; // already expired
-            String key = PREFIX + hashToken(token);
-            redisTemplate.opsForValue().set(key, "1", Duration.ofMillis(remaining));
-            log.debug("Token 已加入黑名单, 剩余 {}ms", remaining);
-        } catch (Exception e) {
-            log.warn("Token 黑名单操作失败", e);
+            redisTemplate.opsForValue().set(PREFIX + claims.getId(), "1", Duration.ofMillis(remaining));
+        } catch (DataAccessException e) {
+            log.warn("会话撤销存储不可用");
+            throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
         }
     }
 
-    /** 检查 token 是否在黑名单中 */
     public boolean isBlacklisted(String token) {
-        try {
-            return Boolean.TRUE.equals(redisTemplate.hasKey(PREFIX + hashToken(token)));
-        } catch (Exception e) {
-            log.warn("Token 黑名单查询失败, 默认放行", e);
-            return false; // Redis 不可用时默认放行，避免全部用户被拒
-        }
+        return isBlacklisted(jwtUtil.parseToken(token));
     }
 
-    /** 取 token 前 32 字符做 key，避免 key 过长 */
-    private static String hashToken(String token) {
-        return token.length() > 32 ? token.substring(0, 32) : token;
+    public boolean isBlacklisted(Claims claims) {
+        if (claims.getId() == null) return true;
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(PREFIX + claims.getId()));
+        } catch (DataAccessException e) {
+            log.warn("会话撤销存储不可用");
+            return true;
+        }
     }
 }

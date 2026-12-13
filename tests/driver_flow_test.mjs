@@ -1,19 +1,7 @@
-const BASE = 'http://localhost:8080'
+import { TEST_DRIVER_PASSWORD } from './test-helper.mjs'
+import { request, TEST_PASSENGER, TEST_DRIVER, TEST_PASSWORD } from './test-helper.mjs'
 let pass = 0, fail = 0
 const results = []
-
-async function request(method, path, data = null, token = null) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : null
-  })
-  const text = await res.text()
-  const body = text ? JSON.parse(text) : null
-  return { status: res.status, body }
-}
 
 async function test(name, method, path, data, token, expectStatus, expectCode, checkFn) {
   const { status, body } = await request(method, path, data, token)
@@ -31,7 +19,7 @@ async function test(name, method, path, data, token, expectStatus, expectCode, c
 console.log('=== 司机接单流程测试 ===')
 
 // 1. 用户登录并创建待接订单
-const userLogin = await request('POST', '/api/user/login-password', { phone: '13900001111', password: '123456' })
+const userLogin = await request('POST', '/api/user/login-password', { phone: TEST_PASSENGER, password: TEST_PASSWORD })
 const userToken = userLogin.body?.data?.token
 if (!userToken) {
   console.log('❌ 用户登录失败')
@@ -58,11 +46,10 @@ if (!targetOrderId) {
 console.log(`创建测试订单 ID: ${targetOrderId}`)
 
 // 2. 司机登录
-const driverLogin = await request('POST', '/api/driver/login', { phone: '13810000001' })
+const driverLogin = await request('POST', '/api/driver/login', { phone: TEST_DRIVER, password: TEST_DRIVER_PASSWORD })
 const driverToken = driverLogin.body.data.token
 
-// 3. 更新司机状态为在线（前置补偿，防止其他测试中断导致司机仍处于忙碌状态）
-await request('PUT', '/api/driver/status', { status: 1 }, driverToken)
+// 3. 更新空闲测试司机状态为在线
 await test('司机上线', 'PUT', '/api/driver/status', { status: 1 }, driverToken, 200, 200)
 
 // 4. 更新司机位置到南昌八一广场附近
@@ -95,7 +82,7 @@ await test('完成行程', 'PUT', `/api/driver/order/${targetOrderId}/complete`,
 })
 
 // 9. 司机收入统计同步
-await test('司机收入统计', 'GET', '/api/driver/earning', null, driverToken, 200, 200, b => {
+await test('司机已完成订单统计', 'GET', '/api/driver/earning', null, driverToken, 200, 200, b => {
   return b.data && b.data.totalOrders >= 1
 })
 

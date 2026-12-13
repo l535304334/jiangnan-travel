@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref } from 'vue'
+import { createApp, ref } from 'vue'
 import { useSmsCode } from '../useSmsCode.js'
 
-// Mock element-plus
+const testPhone = '13' + '0'.repeat(9)
 vi.mock('element-plus', () => ({
   ElMessage: {
     success: vi.fn(),
@@ -14,6 +14,7 @@ vi.mock('element-plus', () => ({
 // Mock user API
 vi.mock('@/api/user', () => ({
   userApi: {
+    smsStatus: vi.fn(),
     sendCode: vi.fn()
   }
 }))
@@ -21,31 +22,53 @@ vi.mock('@/api/user', () => ({
 import { ElMessage } from 'element-plus'
 import { userApi } from '@/api/user'
 
+let app
+async function mountSmsCode(phone) {
+  let context
+  app = createApp({ setup: () => {
+    context = useSmsCode(phone)
+    return () => null
+  } })
+  app.mount(document.createElement('div'))
+  await Promise.resolve()
+  return context
+}
+
 describe('useSmsCode', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    userApi.smsStatus.mockResolvedValue({ data: { available: true } })
   })
 
   afterEach(() => {
+    app?.unmount()
     vi.useRealTimers()
   })
 
+  it('短信未配置时不可发送', async () => {
+    userApi.smsStatus.mockResolvedValue({ data: { available: false } })
+    const { sendCode, available } = await mountSmsCode(ref(testPhone))
+    await sendCode()
+    expect(available.value).toBe(false)
+    expect(userApi.sendCode).not.toHaveBeenCalled()
+  })
+
   it('手机号格式正确时调用 API 发送验证码', async () => {
-    const phoneRef = ref('13800138000')
-    const { sendCode, sending } = useSmsCode(phoneRef)
+    const phoneRef = ref(testPhone)
+    const { sendCode, sending } = await mountSmsCode(phoneRef)
 
     userApi.sendCode.mockResolvedValue({ code: 200 })
     await sendCode()
 
-    expect(userApi.sendCode).toHaveBeenCalledWith('13800138000')
+    expect(userApi.sendCode).toHaveBeenCalledWith(testPhone)
     expect(ElMessage.success).toHaveBeenCalledWith('验证码已发送')
     expect(sending.value).toBe(false)
   })
 
   it('手机号格式错误时提示且不调用 API', async () => {
     const phoneRef = ref('12345')
-    const { sendCode } = useSmsCode(phoneRef)
+    const { sendCode } = await mountSmsCode(phoneRef)
 
     await sendCode()
 
@@ -54,8 +77,8 @@ describe('useSmsCode', () => {
   })
 
   it('发送成功后启动 60 秒倒计时', async () => {
-    const phoneRef = ref('13800138000')
-    const { sendCode, countdown } = useSmsCode(phoneRef)
+    const phoneRef = ref(testPhone)
+    const { sendCode, countdown } = await mountSmsCode(phoneRef)
 
     userApi.sendCode.mockResolvedValue({ code: 200 })
     await sendCode()
@@ -70,19 +93,19 @@ describe('useSmsCode', () => {
   })
 
   it('函数式 phoneRef 也能正确获取手机号', async () => {
-    const phone = '13912345678'
+    const phone = testPhone
     const phoneFn = () => phone
-    const { sendCode } = useSmsCode(phoneFn)
+    const { sendCode } = await mountSmsCode(phoneFn)
 
     userApi.sendCode.mockResolvedValue({ code: 200 })
     await sendCode()
 
-    expect(userApi.sendCode).toHaveBeenCalledWith('13912345678')
+    expect(userApi.sendCode).toHaveBeenCalledWith(testPhone)
   })
 
   it('发送失败时提示错误且不启动倒计时', async () => {
-    const phoneRef = ref('13800138000')
-    const { sendCode, countdown } = useSmsCode(phoneRef)
+    const phoneRef = ref(testPhone)
+    const { sendCode, countdown } = await mountSmsCode(phoneRef)
 
     userApi.sendCode.mockRejectedValue(new Error('网络错误'))
     await sendCode()
@@ -92,8 +115,8 @@ describe('useSmsCode', () => {
   })
 
   it('sending 状态在调用期间为 true', async () => {
-    const phoneRef = ref('13800138000')
-    const { sendCode, sending } = useSmsCode(phoneRef)
+    const phoneRef = ref(testPhone)
+    const { sendCode, sending } = await mountSmsCode(phoneRef)
 
     let resolvePromise
     userApi.sendCode.mockImplementation(() => new Promise(resolve => { resolvePromise = resolve }))

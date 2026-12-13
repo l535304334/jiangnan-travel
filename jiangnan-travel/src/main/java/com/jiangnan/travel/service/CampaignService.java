@@ -27,5 +27,5 @@ public interface CampaignService {
     void delete(Long id);
 
     /** 用户端：领取活动优惠券 */
-    void claimCoupons(Long userId, Long campaignId);
+    CouponService.CampaignClaim claimCoupons(Long userId, Long campaignId);
 }

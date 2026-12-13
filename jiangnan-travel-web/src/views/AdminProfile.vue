@@ -48,13 +48,12 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
-import { ElMessage } from 'element-plus'
+import { logoutSession } from '@/api/request'
+import { ElButton, ElCard, ElDescriptions, ElDescriptionsItem, ElDivider, ElIcon, ElMessage, ElTag } from 'element-plus'
 import { UserFilled, SwitchButton } from '@element-plus/icons-vue'
 import CdnAvatar from '@/components/CdnAvatar.vue'
 
 const router = useRouter()
-const userStore = useUserStore()
 
 const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}')
 
@@ -64,10 +63,14 @@ const loginTime = computed(() => {
   return new Date().toLocaleString()
 })
 
-function handleLogout() {
-  userStore.logout()
+async function handleLogout() {
+  try {
+    if (!await logoutSession('admin')) return
+  } catch {
+    return
+  }
   ElMessage.success('已安全退出')
-  router.push('/login')
+  router.push('/admin/login')
 }
 </script>
 

@@ -16,8 +16,9 @@
       <template v-if="role === 'user'">
         <div class="login-mode">
           <span :class="{ active: mode === 'password' }" @click="mode = 'password'">密码</span>
-          <span :class="{ active: mode === 'sms' }" @click="mode = 'sms'">验证码</span>
+          <span v-if="smsAvailable" :class="{ active: mode === 'sms' }" @click="mode = 'sms'">验证码</span>
         </div>
+        <p v-if="!smsAvailable" class="login-hint">验证码暂不可用，请使用密码登录。</p>
         <el-form ref="userFormRef" :model="form" :rules="userRules" @submit.prevent="handleLogin">
           <el-form-item prop="phone">
             <el-input v-model="form.phone" placeholder="手机号" :prefix-icon="Phone" maxlength="11" />
@@ -46,8 +47,8 @@
           <el-form-item prop="phone">
             <el-input v-model="driverForm.phone" placeholder="司机手机号" :prefix-icon="Phone" maxlength="11" />
           </el-form-item>
-          <el-form-item>
-            <el-input v-model="driverForm.carPlate" placeholder="车牌号（选填）" :prefix-icon="Van" maxlength="10" />
+          <el-form-item prop="password">
+            <el-input v-model="driverForm.password" placeholder="司机密码" :prefix-icon="Lock" type="password" autocomplete="current-password" show-password />
           </el-form-item>
           <el-form-item>
             <el-button type="primary" native-type="submit" class="login-btn" :loading="loading">司机登录</el-button>
@@ -71,37 +72,20 @@
       </template>
     </div>
 
-    <!-- 测试账号 -->
-    <div class="card test-accounts">
-      <p style="font-weight:500;margin-bottom:6px">测试账号（密码: 123456）</p>
-      <p style="font-size:0.75rem;color:var(--color-text-muted)">乘客</p>
-      <div class="test-list">
-        <span @click="quickFillUser('13900001111')">13900001111</span>
-        <span @click="quickFillUser('13920000001')">13920000001</span>
-      </div>
-      <p style="font-size:0.75rem;color:var(--color-text-muted);margin-top:4px">司机</p>
-      <div class="test-list">
-        <span @click="quickFillDriver('13810000001','赣A12345')">13810000001</span>
-        <span @click="quickFillDriver('13810000002','赣B67890')">13810000002</span>
-      </div>
-      <p style="font-size:0.75rem;color:var(--color-text-muted);margin-top:4px">管理员</p>
-      <div class="test-list">
-        <span @click="quickFillAdmin('admin','123456')">admin / 123456</span>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
-import { Phone, Lock, UserFilled, Van } from '@element-plus/icons-vue'
+import { ref, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Phone, Lock, UserFilled } from '@element-plus/icons-vue'
 import { userApi } from '@/api/user'
 import { driverApi } from '@/api/driver'
 import { adminApi } from '@/api/admin'
+import { saveSession } from '@/stores/session'
 import { useUserStore } from '@/stores/user'
 import { useSmsCode } from '@/composables/useSmsCode'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -112,11 +96,14 @@ const withLoading = async (fn) => {
   loading.value = true
   try { return await fn() } finally { loading.value = false }
 }
-const role = ref('user')
+const route = useRoute()
+const roleFromQuery = value => ['driver', 'admin'].includes(value) ? value : 'user'
+const role = ref(roleFromQuery(route.query.role))
+watch(() => route.query.role, value => { role.value = roleFromQuery(value) })
 const mode = ref('password')
 
 const form = reactive({ phone: '', code: '', password: '' })
-const driverForm = reactive({ phone: '', carPlate: '' })
+const driverForm = reactive({ phone: '', password: '' })
 const adminForm = reactive({ username: '', password: '' })
 
 const userFormRef = ref(null)
@@ -124,7 +111,7 @@ const driverFormRef = ref(null)
 const adminFormRef = ref(null)
 
 // 统一短信验证码 composable（乘客模式）
-const { sendCode, countdown, sending } = useSmsCode(
+const { sendCode, countdown, sending, available: smsAvailable } = useSmsCode(
   () => form.phone,
   { formRef: userFormRef }
 )
@@ -137,7 +124,8 @@ const userRules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 const driverRules = {
-  phone: [{ required: true, message: '请输入司机手机号', trigger: 'blur' }, phoneRule]
+  phone: [{ required: true, message: '请输入司机手机号', trigger: 'blur' }, phoneRule],
+  password: userRules.password
 }
 const adminRules = {
   username: [{ required: true, message: '请输入管理员账号', trigger: 'blur' }],
@@ -154,8 +142,7 @@ const handleLogin = async () => {
       const res = mode.value === 'password'
         ? await userApi.passwordLogin({ phone: form.phone, password: form.password })
         : await userApi.login({ phone: form.phone, code: form.code })
-      userStore.setToken(res.data.token)
-      userStore.setUserInfo(res.data)
+      userStore.setSession(res.data)
       ElMessage.success(`欢迎, ${res.data.nickname || '用户'}`)
       router.push('/home')
     } catch {
@@ -169,12 +156,8 @@ const handleDriverLogin = async () => {
   if (!valid) return
   await withLoading(async () => {
     try {
-      const res = await driverApi.login(driverForm.phone)
-      const driverInfo = { ...res.data, role: 'driver' }
-      userStore.setToken(res.data.token)
-      userStore.setUserInfo(driverInfo)
-      localStorage.setItem('driverToken', res.data.token)
-      localStorage.setItem('driverInfo', JSON.stringify(driverInfo))
+      const res = await driverApi.login(driverForm.phone, driverForm.password)
+      saveSession('driver', res.data)
       ElMessage.success(`司机 ${res.data.nickname} 登录成功`)
       router.push('/driver/home')
     } catch {
@@ -189,26 +172,18 @@ const handleAdminLogin = async () => {
   await withLoading(async () => {
     try {
       const res = await adminApi.login(adminForm.username, adminForm.password)
-      const adminInfo = {
+      saveSession('admin', {
         ...res.data,
-        name: res.data?.nickname || adminForm.username,
-        role: 'admin'
-      }
-      userStore.setToken(res.data.token)
-      userStore.setUserInfo(adminInfo)
-      localStorage.setItem('adminToken', res.data.token)
-      localStorage.setItem('adminInfo', JSON.stringify(adminInfo))
+        name: res.data.nickname || adminForm.username
+      })
       ElMessage.success('管理员登录成功')
       router.push('/admin/dashboard')
     } catch {
-      ElMessage.error('管理员登录失败，请使用 admin / 123456')
+      ElMessage.error('管理员登录失败')
     }
   })
 }
 
-const quickFillUser = (phone) => { role.value = 'user'; mode.value = 'password'; form.phone = phone; form.password = '123456' }
-const quickFillDriver = (phone, plate) => { role.value = 'driver'; driverForm.phone = phone; driverForm.carPlate = plate }
-const quickFillAdmin = (u, p) => { role.value = 'admin'; adminForm.username = u; adminForm.password = p }
 </script>
 
 <style scoped>
@@ -234,22 +209,8 @@ const quickFillAdmin = (u, p) => { role.value = 'admin'; adminForm.username = u;
 .login-mode span { cursor: pointer; font-size: 0.85rem; color: var(--color-text-muted); padding-bottom: 4px; }
 .login-mode span.active { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
 
+.login-hint { margin: 0 0 12px; color: var(--color-text-secondary); font-size: 0.85rem; }
 .login-btn { width: 100%; }
-
-.test-accounts {
-  width: 100%; max-width: 400px;
-  background: var(--color-white);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
-  font-size: 0.85rem;
-  box-shadow: var(--shadow-sm);
-}
-.test-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.test-list span {
-  background: var(--color-primary-bg); color: var(--color-primary);
-  padding: 3px 10px; border-radius: 16px; cursor: pointer; font-size: 0.8rem; transition: 0.2s;
-}
-.test-list span:hover { background: var(--color-primary); color: #fff; }
 
 @media (max-width: 360px) { .login-card { padding: 24px 16px; } }
 </style>
