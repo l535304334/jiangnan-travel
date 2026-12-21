@@ -1,53 +1,68 @@
-# 江南出行 · 城际班线 Agent 与网约车调度
+# 江南出行智慧服务平台
 
-[![CI](https://github.com/l535304334/jiangnan-travel/actions/workflows/ci.yml/badge.svg)](https://github.com/l535304334/jiangnan-travel/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+江南出行是我在软件工程专业毕业实习期间开发的网约车项目。四周实习里，我写的第一个接口是城市地标查询。之后，我主要做订单计价和派单，用 Vue 开发了乘客下单页和司机接单大厅，并完成了从下单到行程评价的前后端联调。
 
-南昌到九江有三条直达线路。25 元的车已经售罄，另外两条都有座位，分别是 40 元和 35 元。乘客选了「票价最低」，应该推荐哪一班？
+项目分为乘客端、司机端和管理后台。乘客选好起终点和车型后，可以先看预估费用，再提交订单。司机在接单大厅接单，或确认系统派来的订单。司机到达上车点、开始行程和结束行程时，乘客端会同步更新。管理员可以在后台审核司机、跟踪订单状态。
 
-<img src="docs/images/bus-plan.png" width="398" alt="班线查询结果。25 元线路无余票，推荐 8 点发车的 35 元班次。">
+## 实习中做的两项工作
 
-这是用合成数据在乘客端跑出来的结果。展开「查看查询依据」就能看到每条线路的余票。图中使用本地规则，配置模型后可由 Agent 根据已查到的票价、耗时和余票选择下一步查询。
+### 订单计价
 
-## 两条业务流程
+下单页会列出起步价、里程费和时长费。其中，里程费要分段计算。后端按车型取出各段费率，分别计算每段的金额，前端再把它们合并成一行里程费。
 
-- **城际出行**　乘客选择城市和偏好，系统比较有余票的直达班次。查看时刻表后由乘客手动预订。管理员负责维护线路与班次。
-- **网约车**　乘客查看预估费用并下单，司机可以接单或确认派单。行程结束后，乘客能查看参考账单和评价司机。系统不收款。
+以 60 公里的行程为例，起步价包含前 3 公里。接下来的 47 公里按中程单价计算，最后 10 公里按远程单价计算。时长费按分钟另计。金额计算使用 Java 的 `BigDecimal`。
 
-## Agent 怎么做决定
+[计价逻辑](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/PricingServiceImpl.java) · [费用明细](jiangnan-travel/src/main/java/com/jiangnan/travel/vo/PriceDetailVO.java) · [乘客下单页](jiangnan-travel-web/src/views/OrderCreate.vue)
 
-服务端先筛选在营线路。模型可以指定一条候选线路查余票，也可以要求比较剩余线路。若便宜的车已售罄，下一轮就能根据这次结果换线。服务端校验每个动作，按票价、耗时或发车时间计算推荐结果。
+### 两名司机同时接单
 
-每次最多请求模型三轮。未配置密钥时直接在本地比较。超时、重复查询或指令无效时，服务端接手剩余查询。模型拿不到乘客身份、账号和预订权限。班次使用常规时刻表，暂不支持指定日期、跨线换乘和实时车况。
+联调时，我遇到过同一笔订单被重复接单的问题。两个司机的页面上都显示“待接单”，其中一人点了接单，另一个人可能还没收到状态更新。
 
-[规划代码](jiangnan-travel/src/main/java/com/jiangnan/travel/service/BusAgent.java) · [模型适配](jiangnan-travel/src/main/java/com/jiangnan/travel/service/RoutePlanner.java) · [测试用例](jiangnan-travel/src/test/java/com/jiangnan/travel/BusAgentTest.java)
+当前版本把接单操作放在一个数据库事务里。后端先锁定订单，检查它是否仍在等待接单，再锁定司机记录，确认司机处于空闲状态。接单成功后，后端同时更新订单和司机状态，等事务提交后再通过 WebSocket 通知乘客。
+
+回归测试用两个司机账号同时请求接单，检查只有一个请求成功。随后，测试以乘客身份查询订单，核对订单里的司机 ID 与接单成功的司机 ID 是否一致。
+
+[接单逻辑](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/OrderServiceImpl.java) · [行程消息推送](jiangnan-travel/src/main/java/com/jiangnan/travel/websocket/OrderTrackingServer.java) · [并发接单测试](e2e/tests/core-flow.spec.js)
+
+## 实习后的改动
+
+整理公开版本时，我移除了支付流程，保留了费用预估、行程账单和评价。现在可以用乘客和司机两个账号，从下单一直演示到行程结束。
+
+我还给城际班线页面加了一个班次推荐助手。乘客可以按票价、行程耗时或发车时间筛选直达班次。配置 DeepSeek 后，Agent 会根据已查到的余票决定下一步查哪条线路。后端负责比较班次，乘客在时刻表里确认预订。
+
+<details>
+<summary>查看班次推荐示例</summary>
+
+下图是本地测试数据。南昌到九江的三条线路中，25 元的班次已售罄，另外两条线路的票价分别为 40 元和 35 元。选择“票价最低”后，页面推荐了 35 元的班次。截图使用本地规则模式。
+
+<img src="docs/images/bus-plan.png" width="398" alt="南昌到九江的班次推荐和三条线路的余票明细">
+
+[班线 Agent](jiangnan-travel/src/main/java/com/jiangnan/travel/service/BusAgent.java) · [模型调用](jiangnan-travel/src/main/java/com/jiangnan/travel/service/RoutePlanner.java) · [测试用例](jiangnan-travel/src/test/java/com/jiangnan/travel/BusAgentTest.java)
+
+</details>
 
 ## 本地运行
 
-需要 Java 17、Maven、Node.js 22、MySQL 8 和 Redis。前端使用 Vue 3、Vite 6 和 Element Plus，后端使用 Spring Boot、MyBatis-Plus 和 Spring Security。
+后端使用 Java 17、Spring Boot、MyBatis-Plus、MySQL 8 和 Redis。前端使用 Vue 3、Pinia、Element Plus 和 Vite。构建需要 Maven 和 Node.js 22。
 
-1. 在独立的空 MySQL 实例按[初始化顺序](docs/configuration.md)建表。设置数据库连接、Redis 和 `JWT_SECRET`。首次体验可按[隔离测试说明](tests/README.md)生成一次性乘客、司机、管理员和班次。
-2. 在仓库根目录打开两个终端，分别启动后端和前端。
+1. 准备空的 MySQL 实例和 Redis，按[配置说明](docs/configuration.md)依次执行初始化脚本，设置数据库连接参数和 `JWT_SECRET`。
+2. 按[测试数据准备步骤](tests/README.md#隔离验收)生成乘客、司机和管理员账号。下面的启动命令使用同一个测试库，后端端口为 18088。
+3. 在项目根目录打开两个 PowerShell 终端，分别启动后端和前端。
 
-```sh
-mvn -f jiangnan-travel/pom.xml spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1"
+**后端**
+
+```powershell
+mvn -f jiangnan-travel/pom.xml spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=18088"
 ```
 
-```sh
+**前端**
+
+```powershell
 npm --prefix jiangnan-travel-web ci
-JIANGNAN_API_BASE=http://127.0.0.1:8080 npm --prefix jiangnan-travel-web run dev -- --host 127.0.0.1
+$env:JIANGNAN_API_BASE = 'http://127.0.0.1:18088'
+npm --prefix jiangnan-travel-web run dev -- --host 127.0.0.1
 ```
 
-3. 打开 [乘客端](http://127.0.0.1:5173/login)，用测试乘客密码登录。进入「城际班线」，选择南昌和九江，点击「推荐班次」。全新环境没有默认账号，正式自助注册需要短信服务。
+打开[乘客端](http://127.0.0.1:5173/login)和[司机端](http://127.0.0.1:5173/driver/login)，将司机设为在线，再用乘客账号下单。可以在[管理后台](http://127.0.0.1:5173/admin/login)查看订单状态。
 
-## 工程导航
-
-| 入口 | 内容 |
-| --- | --- |
-| [系统设计](ARCHITECTURE.md) | 工具权限、派单竞争、幂等与会话隔离 |
-| [后端](jiangnan-travel/src/main) · [前端](jiangnan-travel-web/src) | 接口、服务、数据访问和三端页面 |
-| [接口测试](tests/README.md) · [浏览器测试](e2e/tests) | 并发接单、库存、角色隔离、推荐与预订 |
-| [构建与验证](CONTRIBUTING.md) · [CI](.github/workflows/ci.yml) | 本地检查与持续集成 |
-| [部署](deploy/README.md) | Docker Compose 和 Nginx 配置 |
-
-项目采用 [MIT 许可](LICENSE)。
+[系统设计](ARCHITECTURE.md) · [构建与测试](CONTRIBUTING.md) · [Docker 部署](deploy/README.md) · [MIT 许可证](LICENSE)
