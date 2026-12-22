@@ -1,68 +1,88 @@
 # 江南出行智慧服务平台
 
-江南出行是我在软件工程专业毕业实习期间开发的网约车项目。四周实习里，我写的第一个接口是城市地标查询。之后，我主要做订单计价和派单，用 Vue 开发了乘客下单页和司机接单大厅，并完成了从下单到行程评价的前后端联调。
+江南出行是一个面向江西省内出行场景的网约车与城际班线系统，源于软件工程专业毕业实习。乘客可以按起终点叫车，也可以按城市查询直达班次、预订座位。司机通过接单大厅承接行程，管理员在后台审核司机、跟踪订单并维护班次。
 
-项目分为乘客端、司机端和管理后台。乘客选好起终点和车型后，可以先看预估费用，再提交订单。司机在接单大厅接单，或确认系统派来的订单。司机到达上车点、开始行程和结束行程时，乘客端会同步更新。管理员可以在后台审核司机、跟踪订单状态。
+[网约车](#网约车) · [城际班线](#城际班线) · [管理后台](#管理后台) · [技术实现](#技术实现) · [本地运行](#本地运行)
 
-## 从下单到完单
+## 网约车
 
-下面是一次本地联调的截图。乘客从八一广场前往南昌西站，选择快车后，页面显示预计行程 7 公里、参考费用 17.37 元。司机接单并完成行程后，乘客和管理员都能查到这笔订单。
+### 选择路线和车型
+
+乘客在首页选择市内或城际出行，填入上车点和目的地，再选择车型。下单页列出起步价、里程费、时长费和可用优惠。
+
+以下截图来自本地运行的系统，使用测试账号和示例数据。从八一广场到南昌西站这笔订单采用直线估算，页面显示约 7 公里、14 分钟。选择快车后，会员优惠抵扣 2.37 元，参考费用为 17.37 元。
+
+| 乘客首页 | 起终点与路线估算 | 车型与费用明细 |
+| --- | --- | --- |
+| ![乘客首页的叫车入口和订单记录](docs/images/passenger-home.png) | ![八一广场到南昌西站的起终点与直线估算](docs/images/route-estimate.png) | ![快车、专车、商务七座及快车费用明细](docs/images/passenger-fare.png) |
+
+### 司机接单与行程跟踪
+
+司机上线后，可以在接单大厅查看附近订单的路线和参考费用，也可以确认系统派来的订单。接单后，司机依次确认到达上车点、开始行程和完成行程。乘客可以在订单详情中查看进度。
 
 <table>
+  <tr><th width="34%">司机接单大厅</th><th width="33%">乘客收到接单通知后</th><th width="33%">乘客的订单列表</th></tr>
   <tr>
-    <th width="50%">乘客选车，查看费用明细</th>
-    <th width="50%">司机接单，乘客查看完单结果</th>
-  </tr>
-  <tr>
-    <td valign="top"><img src="docs/images/passenger-fare.png" alt="乘客下单页，列出起步价、里程费、时长费和会员优惠"></td>
     <td valign="top">
-      <img src="docs/images/driver-pickup.png" alt="司机接单大厅，显示八一广场到南昌西站的待接订单">
+      <img src="docs/images/driver-pickup.png" alt="司机端显示八一广场到南昌西站的待接订单">
       <br><br>
-      <img src="docs/images/trip-completed.png" alt="乘客订单详情，行程已完成，参考费用 17.37 元">
+      <img src="docs/images/driver-nearby.png" alt="附近有多笔待接订单时的列表">
     </td>
+    <td valign="top"><img src="docs/images/order-accepted.png" alt="订单状态更新为司机已接单"></td>
+    <td valign="top"><img src="docs/images/passenger-orders.png" alt="全部订单中同时显示行程中和已完成的订单"></td>
   </tr>
 </table>
 
-**管理后台 · 订单监控**
+### 完单与评价
 
-![后台订单列表中，同一笔订单的路线、费用和完成状态](docs/images/admin-order.png)
+行程结束后，乘客可以查看账单，给司机评分、选择评价标签，也可以沿用原来的路线再叫一辆车。司机端按日和周汇总订单。当前版本只记录参考费用，不涉及实际收款。
 
-## 实习中做的两项工作
+| 行程详情 | 乘客评价 | 司机订单汇总 |
+| --- | --- | --- |
+| ![完单后的路线、参考费用和再次下单入口](docs/images/trip-completed.png) | ![乘客给出星级并选择准时到达标签](docs/images/trip-review.png) | ![司机当日和本周的订单数与费用合计](docs/images/driver-summary.png) |
 
-### 订单计价
+## 城际班线
 
-下单页会列出起步价、里程费和时长费。其中，里程费要分段计算。后端按车型取出各段费率，分别计算每段的金额，前端再把它们合并成一行里程费。
+乘客选定出发和到达城市后，可以按票价最低、耗时最短或最早发车查找有余票的班次。展开“查看查询依据”，可以看到各条线路的票价、耗时和余票。
 
-以 60 公里的行程为例，起步价包含前 3 公里。接下来的 47 公里按中程单价计算，最后 10 公里按远程单价计算。时长费按分钟另计。金额计算使用 Java 的 `BigDecimal`。
+左图中，南昌到九江的 25 元班次已售罄，系统从剩余两条线路中选出 35 元的班次。右图是南昌至景德镇快线的时刻表，乘客可以直接选择发车时间。
 
-[计价逻辑](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/PricingServiceImpl.java) · [费用明细](jiangnan-travel/src/main/java/com/jiangnan/travel/vo/PriceDetailVO.java) · [乘客下单页](jiangnan-travel-web/src/views/OrderCreate.vue)
+| 南昌 → 九江 · 比较线路 | 南昌 → 景德镇 · 选择班次 |
+| --- | --- |
+| ![按票价推荐仍有余票的直达班次](docs/images/bus-plan.png) | ![南昌至景德镇快线的三个发车时间](docs/images/bus-timetable.png) |
 
-### 两名司机同时接单
+### 预订如何影响余票
 
-联调时，我遇到过同一笔订单被重复接单的问题。两个司机的页面上都显示“待接单”，其中一人点了接单，另一个人可能还没收到状态更新。
+查看推荐时不会占座。乘客确认预订南昌至景德镇的 07:30 班次后，“我的班次预订”中会出现预订号。后台该班次的余票从 36 张减至 35 张，另外两班仍各有 36 张。
 
-当前版本把接单操作放在一个数据库事务里。后端先锁定订单，检查它是否仍在等待接单，再锁定司机记录，确认司机处于空闲状态。接单成功后，后端同时更新订单和司机状态，等事务提交后再通过 WebSocket 通知乘客。
+<table>
+  <tr><th width="38%">乘客的预订记录</th><th width="62%">管理员查看各班次余票</th></tr>
+  <tr>
+    <td><img src="docs/images/bus-booking.png" alt="乘客已预订早上七点半的班次"></td>
+    <td><img src="docs/images/admin-schedules.png" alt="后台显示首班车剩余35个座位，另两班仍有36个座位"></td>
+  </tr>
+</table>
 
-回归测试用两个司机账号同时请求接单，检查只有一个请求成功。随后，测试以乘客身份查询订单，核对订单里的司机 ID 与接单成功的司机 ID 是否一致。
+## 管理后台
 
-[接单逻辑](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/OrderServiceImpl.java) · [行程消息推送](jiangnan-travel/src/main/java/com/jiangnan/travel/websocket/OrderTrackingServer.java) · [并发接单测试](e2e/tests/core-flow.spec.js)
+管理首页汇总用户数、当日订单、在线司机和风控告警，图表展示近七天的订单量和已完成订单的参考费用。
 
-## 实习后的改动
+![管理首页的统计卡片、订单趋势和费用图表](docs/images/admin-dashboard.png)
 
-整理公开版本时，我移除了支付流程，保留了费用预估、行程账单和评价。现在可以用乘客和司机两个账号，从下单一直演示到行程结束。
+在订单监控页，管理员可以按状态筛选订单，核对司机、路线、金额和时间。下图是前面从八一广场到南昌西站的已完成订单。
 
-我还给城际班线页面加了一个班次推荐助手。乘客可以按票价、行程耗时或发车时间筛选直达班次。配置 DeepSeek 后，Agent 会根据已查到的余票决定下一步查哪条线路。后端负责比较班次，乘客在时刻表里确认预订。
+![后台订单监控页显示南昌西站行程已完成，参考费用17.37元](docs/images/admin-order.png)
 
-<details>
-<summary>查看班次推荐示例</summary>
+## 技术实现
 
-下图是本地测试数据。南昌到九江的三条线路中，25 元的班次已售罄，另外两条线路的票价分别为 40 元和 35 元。选择“票价最低”后，页面推荐了 35 元的班次。截图使用本地规则模式。
-
-<img src="docs/images/bus-plan.png" width="398" alt="南昌到九江的班次推荐和三条线路的余票明细">
-
-[班线 Agent](jiangnan-travel/src/main/java/com/jiangnan/travel/service/BusAgent.java) · [模型调用](jiangnan-travel/src/main/java/com/jiangnan/travel/service/RoutePlanner.java) · [测试用例](jiangnan-travel/src/test/java/com/jiangnan/travel/BusAgentTest.java)
-
-</details>
+| 模块 | 实现方式 |
+| --- | --- |
+| [前端](jiangnan-travel-web/src) | Vue 3、Pinia、Element Plus 和 Vite。乘客、司机和管理员共用一个前端项目，按角色划分页面和登录会话。 |
+| [后端](jiangnan-travel/src/main) | Java 17、Spring Boot、Spring Security 和 MyBatis-Plus。MySQL 保存业务数据，Redis 用于验证码、限流和会话撤销。 |
+| [计价](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/PricingServiceImpl.java) | 按车型分段计算里程费。以 60 公里为例，前 3 公里包含在起步价内，接下来的 47 公里用中程单价，最后 10 公里用远程单价。 |
+| [接单与派单](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/OrderServiceImpl.java) | 两名司机同时接一笔订单时，后端在事务内先锁订单再锁司机，校验双方状态后更新记录。事务提交后通过 WebSocket 推送接单消息。 |
+| [班线推荐 Agent](jiangnan-travel/src/main/java/com/jiangnan/travel/service/BusAgent.java) | 配置 DeepSeek 后，模型根据已查到的余票选择下一步查询，最多三轮。服务端校验候选线路并排序。未配置密钥或模型调用失败时，系统在本地完成比较。 |
+| [座位预订](jiangnan-travel/src/main/java/com/jiangnan/travel/service/impl/BusLineServiceImpl.java) | 预订时锁定班次并核对库存。同一乘客重复预订同一班次，返回原预订记录。 |
 
 ## 本地运行
 
